@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 2,
+  "id": "now",
+  "kind": "plugin",
+  "name": "Now & Uses Pages",
+  "version": "1.0.0",
+  "author": "openRin",
+  "description": "Zero-JS IndieWeb /now status timeline and /uses gear list pages for OpenRin",
+  "i18n": {
+    "en": {
+      "name": "Now & Uses Pages",
+      "description": "Zero-JS IndieWeb /now status timeline and /uses gear list pages for OpenRin"
+    },
+    "zh-CN": {
+      "name": "近况与装备清单",
+      "description": "零 JS 的 IndieWeb /now 近况状态与快照时间线，以及 /uses 装备清单页面"
+    },
+    "zh-TW": {
+      "name": "近況與裝備清單",
+      "description": "零 JS 的 IndieWeb /now 近況狀態與快照時間線，以及 /uses 裝備清單頁面"
+    },
+    "ja": {
+      "name": "Now & Uses ページ",
+      "description": "OpenRin 向けのゼロ JS IndieWeb /now 近況ページと /uses 機材リスト"
+    }
+  },
+  "defaultEnabled": true,
+  "server": "./src/server.ts",
+  "ssr": "./src/ssr.tsx",
+  "admin": "./src/admin.ts",
+  "migrations": "./src/migrations.ts",
+  "styles": "./src/styles.less",
+  "serverCapabilities": {
+    "routes": ["/v1/admin/now", "/v1/now"],
+    "publicReadRoutes": ["/v1/now"],
+    "services": ["db", "router", "mcp"]
+  }
+}
