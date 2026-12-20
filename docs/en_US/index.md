@@ -9,6 +9,14 @@
 - **Categorized `/uses` page**: Groups gear into `hardware`, `software`, `desk`, and `dev-tools` pure-white cards with subtitles, spec tags, and validated `http`/`https` links.
 - **Automatic snapshots & MCP ready**: Archives the previous `now_profile` state whenever content changes (capped at 50 snapshots), ships 4 locales (`en`, `zh-CN`, `zh-TW`, `ja`), and exposes 5 MCP tools.
 
+## Preview
+
+![Now /now page showing current status, section cards, and collapsible snapshot archive](/screenshots/plugin-now-public.webp)
+
+![Uses /uses gear page organized by hardware, software, desk, and dev tools](/screenshots/plugin-now-uses.webp)
+
+![Now & Uses admin editor for status cards and gear inventory](/screenshots/plugin-now-admin.webp)
+
 ## Install & Quick Setup
 
 1. Add the plugin to `RIN_PLUGINS` in your OpenRin deployment environment:

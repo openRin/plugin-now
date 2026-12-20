@@ -9,6 +9,14 @@
 - **分类装备清单（`/uses`）**：按硬件（`hardware`）、软件（`software`）、桌面（`desk`）与开发工具（`dev-tools`）分组展示装备名称、副标题、规格标签与安全的 `http/https` 外链。
 - **自动快照归档与 MCP 集成**：每次更新 `/now` 内容时自动将上一版归档至 `now_snapshots`（上限 50 条）；同时内置四语言界面（`en` / `zh-CN` / `zh-TW` / `ja`）与 5 个 MCP 工具。
 
+## 界面预览
+
+![近况 /now 页面，展示当前状态、分组卡片与历史快照折叠抽屉](/screenshots/plugin-now-public.webp)
+
+![装备清单 /uses 页面，按硬件、软件、桌面与开发工具分类展示](/screenshots/plugin-now-uses.webp)
+
+![近况与装备管理后台，支持卡片编辑与装备清单切换](/screenshots/plugin-now-admin.webp)
+
 ## 安装与快速配置
 
 1. 在站点部署环境变量 `RIN_PLUGINS` 中加入本插件：

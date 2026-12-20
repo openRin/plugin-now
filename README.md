@@ -10,6 +10,14 @@ Official standalone OpenRin plugin providing zero-JS IndieWeb `/now` status page
 - **Vue 3 Admin workspace (`/admin/now`)**: Clean 2-tab interface for editing `/now` status/snapshots and managing `/uses` items with pagination and modal editor.
 - **MCP tools & 4-locale i18n**: Exposes `get_now_page`, `update_now_status`, `list_uses_items`, `upsert_uses_item`, and `delete_uses_item` with full `en`, `zh-CN`, `zh-TW`, and `ja` translations.
 
+## Preview
+
+<a href="https://docs.openrin.org/screenshots/plugin-now-public.webp"><img src="https://docs.openrin.org/screenshots/plugin-now-public-1440w.webp" alt="Now /now page showing current status, section cards, and collapsible snapshot archive" /></a>
+
+<a href="https://docs.openrin.org/screenshots/plugin-now-uses.webp"><img src="https://docs.openrin.org/screenshots/plugin-now-uses-1440w.webp" alt="Uses /uses gear page organized by hardware, software, desk, and dev tools" /></a>
+
+<a href="https://docs.openrin.org/screenshots/plugin-now-admin.webp"><img src="https://docs.openrin.org/screenshots/plugin-now-admin-1440w.webp" alt="Now & Uses admin editor for status cards and gear inventory" /></a>
+
 ## Installation
 
 Add the plugin to `RIN_PLUGINS` in your OpenRin deployment:
