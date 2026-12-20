@@ -56,9 +56,6 @@ export function renderUsesContent(
             <Text as="h1" size="xl" weight="bold">
               {copy.title}
             </Text>
-            <Text size="sm" tone="muted">
-              {copy.subtitle}
-            </Text>
           </Column>
           <a href={nowHref} class="rin-now-nav-pill">
             <span>{copy.nowLink}</span>

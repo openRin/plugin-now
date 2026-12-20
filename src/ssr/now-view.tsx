@@ -58,9 +58,11 @@ export function renderNowContent(
               <Text as="h1" size="xl" weight="bold">
                 {copy.title}
               </Text>
-              <Text size="sm" tone={profile?.statusText ? "default" : "muted"} class="rin-now-status">
-                {profile?.statusText || copy.subtitle}
-              </Text>
+              {profile?.statusText?.trim() ? (
+                <Text size="sm" class="rin-now-status">
+                  {profile.statusText}
+                </Text>
+              ) : null}
               {profile && (profile.location || profile.updatedAt) ? (
                 <Row gap={3} align="center" wrap class="rin-now-meta">
                   {profile.location ? (

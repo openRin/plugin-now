@@ -466,6 +466,7 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       }) as never,
     );
     expect(usesHtml).toContain("Neovim");
+    expect(usesHtml).not.toContain("Hardware, software, desk setup, and tools I rely on");
     expect(usesHtml).toContain("https://neovim.io/");
     expect(usesHtml).not.toContain("javascript:alert(1)");
     expect(usesHtml).toContain("Dev Tools");
@@ -497,6 +498,8 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       }) as never,
     );
     expect(singleHtml).toContain("rin-now-photo-single");
+    expect(singleHtml).not.toContain("rin-now-status");
+    expect(singleHtml).not.toContain("What I am focused on right now");
     expect(singleHtml).toContain("/api/v1/media/featured.webp");
     expect(singleHtml).not.toContain("Nothing posted yet");
 
