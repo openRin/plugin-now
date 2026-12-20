@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { useAdminI18n } from "@openrin/admin-runtime";
+import { useAdminI18n, useImageUpload } from "@openrin/admin-runtime";
 import {
   RinButton,
   RinColumn,
   RinDialog,
+  RinImageUpload,
   RinInput,
   RinRow,
   RinSelect,
@@ -24,11 +25,13 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useAdminI18n();
+const { uploadAvatar, avatarLabels } = useImageUpload();
 
 const category = ref<UsesCategory>("hardware");
 const name = ref("");
 const subtitle = ref("");
 const url = ref("");
+const imageUrl = ref("");
 const tagsText = ref("");
 const sortOrderText = ref("0");
 
@@ -53,6 +56,7 @@ watch(
     name.value = editing?.name ?? "";
     subtitle.value = editing?.subtitle ?? "";
     url.value = editing?.url ?? "";
+    imageUrl.value = editing?.imageUrl ?? "";
     tagsText.value = editing ? editing.tags.join(", ") : "";
     sortOrderText.value = String(editing?.sortOrder ?? 0);
   },
@@ -71,6 +75,7 @@ function handleSubmit(): void {
     name: name.value.trim(),
     subtitle: subtitle.value.trim(),
     url: url.value.trim(),
+    imageUrl: imageUrl.value.trim(),
     tags,
     sortOrder: Number.isFinite(parsedOrder) ? parsedOrder : 0,
   });
@@ -100,6 +105,17 @@ function handleSubmit(): void {
           v-model="subtitle"
           :label="t('nowPlugin.subtitleLabel')"
           :placeholder="t('nowPlugin.subtitlePlaceholder')"
+        />
+        <RinImageUpload
+          v-model="imageUrl"
+          :upload-fn="uploadAvatar"
+          :labels="avatarLabels"
+          :label="t('nowPlugin.imageLabel')"
+          :placeholder="t('nowPlugin.imagePlaceholder')"
+          shape="rounded"
+          :aspect-ratio="1"
+          :output-width="512"
+          :disabled="props.saving"
         />
         <RinInput
           v-model="url"

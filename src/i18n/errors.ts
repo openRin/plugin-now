@@ -5,7 +5,7 @@ import { registerServerErrors } from "@openrin/i18n/errors";
 const ERRORS_EN = {
   "now.invalidPayload": "Invalid request payload",
   "now.invalidId": "Invalid item ID",
-  "now.invalidUrl": "URL must be a valid http:// or https:// address",
+  "now.invalidUrl": "URL must be a valid http(s):// address (or a / path for images)",
   "now.itemNotFound": "Item not found",
   "now.snapshotNotFound": "Snapshot not found",
 } as const;
@@ -15,7 +15,7 @@ export type NowServerErrorKey = keyof typeof ERRORS_EN;
 const ERRORS_ZH_CN = {
   "now.invalidPayload": "请求参数无效",
   "now.invalidId": "无效的条目 ID",
-  "now.invalidUrl": "链接必须是有效的 http:// 或 https:// 地址",
+  "now.invalidUrl": "地址必须是有效的 http(s):// 链接（图片也支持站内 / 路径）",
   "now.itemNotFound": "未找到该装备条目",
   "now.snapshotNotFound": "未找到该历史快照",
 } as const;
@@ -23,7 +23,7 @@ const ERRORS_ZH_CN = {
 const ERRORS_ZH_TW = {
   "now.invalidPayload": "請求參數無效",
   "now.invalidId": "無效的條目 ID",
-  "now.invalidUrl": "連結必須是有效的 http:// 或 https:// 網址",
+  "now.invalidUrl": "網址必須是有效的 http(s):// 連結（圖片也支援站內 / 路徑）",
   "now.itemNotFound": "找不到該裝備條目",
   "now.snapshotNotFound": "找不到該歷史快照",
 } as const;
@@ -31,7 +31,7 @@ const ERRORS_ZH_TW = {
 const ERRORS_JA = {
   "now.invalidPayload": "リクエストのパラメータが無効です",
   "now.invalidId": "無効なアイテム ID です",
-  "now.invalidUrl": "URL は有効な http:// または https:// アドレスである必要があります",
+  "now.invalidUrl": "URL は有効な http(s):// アドレス（画像はサイト内の / パス可）である必要があります",
   "now.itemNotFound": "アイテムが見つかりません",
   "now.snapshotNotFound": "スナップショットが見つかりません",
 } as const;

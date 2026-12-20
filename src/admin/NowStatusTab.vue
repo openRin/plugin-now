@@ -10,6 +10,7 @@ import {
 import { LayoutGrid, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import type { NowSnapshotDTO } from "../lib/types.ts";
+import NowPhotosField from "./NowPhotosField.vue";
 import type { EditableSection } from "./use-now-admin.ts";
 
 const props = defineProps<{
@@ -18,6 +19,7 @@ const props = defineProps<{
   location: string;
   noteMarkdown: string;
   sections: EditableSection[];
+  images: string[];
   updatedAt: string;
   snapshots: NowSnapshotDTO[];
   loading: boolean;
@@ -29,6 +31,7 @@ const emit = defineEmits<{
   "update:statusText": [value: string];
   "update:location": [value: string];
   "update:noteMarkdown": [value: string];
+  "update:images": [value: string[]];
   addSection: [];
   removeSection: [index: number];
   applyPreset: [];
@@ -126,6 +129,14 @@ const updatedLabel = computed(() => {
             />
           </div>
         </div>
+      </div>
+
+      <div class="now-editor-section">
+        <NowPhotosField
+          :model-value="props.images"
+          :disabled="props.saving"
+          @update:model-value="emit('update:images', $event)"
+        />
       </div>
 
       <div class="now-editor-section">

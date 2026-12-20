@@ -3,6 +3,7 @@ import { confirmDialog, toast } from "@openrin/ui";
 import { onMounted, ref } from "vue";
 import {
   ADMIN_PAGE_SIZE,
+  MAX_NOW_IMAGES,
   type NowSnapshotDTO,
   type UsesCategory,
   type UsesItemDTO,
@@ -27,6 +28,7 @@ export function useNowAdmin() {
   const location = ref("");
   const noteMarkdown = ref("");
   const sections = ref<EditableSection[]>([]);
+  const images = ref<string[]>([]);
   const updatedAt = ref("");
   const snapshots = ref<NowSnapshotDTO[]>([]);
 
@@ -56,6 +58,7 @@ export function useNowAdmin() {
         title: sec.title,
         itemsText: sec.items.join("\n"),
       }));
+      images.value = [...(p?.images ?? [])].slice(0, MAX_NOW_IMAGES);
       snapshots.value = res.snapshots ?? [];
     } catch (err) {
       toastApiError(err, t("nowPlugin.loading"));
@@ -100,6 +103,10 @@ export function useNowAdmin() {
               .filter(Boolean),
           }))
           .filter((sec) => sec.title.length > 0),
+        images: images.value
+          .map((src) => src.trim())
+          .filter(Boolean)
+          .slice(0, MAX_NOW_IMAGES),
       };
       const res = await nowAdminApi.updateProfile(payload);
       if (res.profile) {
@@ -213,6 +220,7 @@ export function useNowAdmin() {
     location,
     noteMarkdown,
     sections,
+    images,
     updatedAt,
     snapshots,
     addSection,

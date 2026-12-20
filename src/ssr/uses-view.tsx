@@ -5,7 +5,7 @@ import { ArrowRight, ExternalLink } from "lucide";
 import { getUsesCategoryLabel, getUsesPublicCopy } from "../i18n/public.ts";
 import { localizeNowPath } from "../lib/paths.ts";
 import { USES_CATEGORIES, type UsesCategory, type UsesItemDTO } from "../lib/types.ts";
-import { sanitizeHttpUrl } from "../lib/url-guard.ts";
+import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
 
 export interface UsesPageData {
   items: UsesItemDTO[];
@@ -114,6 +114,7 @@ export function renderUsesContent(
                   <div class="rin-uses-grid">
                     {group.items.map((item) => {
                       const safeUrl = item.url ? sanitizeHttpUrl(item.url) : null;
+                      const safeImageUrl = item.imageUrl ? sanitizeImageUrl(item.imageUrl) : null;
                       return (
                         <Surface
                           key={item.id}
@@ -122,37 +123,48 @@ export function renderUsesContent(
                           padding="md"
                           class="rin-now-card rin-uses-card"
                         >
-                          <Column gap={2}>
-                            <Row align="start" justify="between" gap={2} class="rin-uses-card-head">
-                              {safeUrl ? (
-                                <a
-                                  href={safeUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  class="rin-uses-card-link"
-                                >
+                          <div class={safeImageUrl ? "rin-uses-card-body rin-uses-card-with-thumb" : "rin-uses-card-body"}>
+                            {safeImageUrl ? (
+                              <img
+                                src={safeImageUrl}
+                                alt={item.name}
+                                class="rin-uses-card-thumb"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            ) : null}
+                            <Column gap={2} class="rin-uses-card-content">
+                              <Row align="start" justify="between" gap={2} class="rin-uses-card-head">
+                                {safeUrl ? (
+                                  <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="rin-uses-card-link"
+                                  >
+                                    <span class="rin-uses-card-title">{item.name}</span>
+                                    <Icon icon={ExternalLink} size={13} class="rin-uses-ext-icon" />
+                                  </a>
+                                ) : (
                                   <span class="rin-uses-card-title">{item.name}</span>
-                                  <Icon icon={ExternalLink} size={13} class="rin-uses-ext-icon" />
-                                </a>
-                              ) : (
-                                <span class="rin-uses-card-title">{item.name}</span>
-                              )}
-                            </Row>
+                                )}
+                              </Row>
 
-                            {item.subtitle ? (
-                              <p class="rin-uses-card-subtitle">{item.subtitle}</p>
-                            ) : null}
+                              {item.subtitle ? (
+                                <p class="rin-uses-card-subtitle">{item.subtitle}</p>
+                              ) : null}
 
-                            {item.tags.length > 0 ? (
-                              <div class="rin-uses-tags">
-                                {item.tags.map((tag, idx) => (
-                                  <span key={`${tag}-${idx}`} class="rin-uses-tag">
-                                    {tag}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : null}
-                          </Column>
+                              {item.tags.length > 0 ? (
+                                <div class="rin-uses-tags">
+                                  {item.tags.map((tag, idx) => (
+                                    <span key={`${tag}-${idx}`} class="rin-uses-tag">
+                                      {tag}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </Column>
+                          </div>
                         </Surface>
                       );
                     })}

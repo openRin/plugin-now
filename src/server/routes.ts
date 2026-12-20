@@ -10,6 +10,7 @@ import {
   type CreateUsesItemInput,
   CreateUsesItemSchema,
   isUsesCategory,
+  MAX_NOW_IMAGES,
   MAX_NOW_SNAPSHOTS,
   NOW_CACHE_SCOPE,
   type UpdateNowProfileInput,
@@ -17,7 +18,7 @@ import {
   type UpdateUsesItemInput,
   UpdateUsesItemSchema,
 } from "../lib/types.ts";
-import { sanitizeHttpUrl } from "../lib/url-guard.ts";
+import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
 import { ensureNowTables } from "../migrations.ts";
 import {
   createUsesItem,
@@ -48,6 +49,31 @@ function normalizeOptionalUrl(raw: string | undefined): string {
   return safe;
 }
 
+function normalizeOptionalImageUrl(raw: string | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const safe = sanitizeImageUrl(trimmed);
+  if (!safe) {
+    throw new AppError("BAD_REQUEST", 400, "now.invalidUrl");
+  }
+  return safe;
+}
+
+function normalizeImageUrls(raw: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const entry of raw) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const safe = sanitizeImageUrl(trimmed);
+    if (!safe) {
+      throw new AppError("BAD_REQUEST", 400, "now.invalidUrl");
+    }
+    out.push(safe);
+    if (out.length >= MAX_NOW_IMAGES) break;
+  }
+  return out;
+}
+
 export function createNowAdminRoutes(getDb: () => RinD1Database) {
   registerNowServerErrors();
   const app = new Router<ServerEnv>();
@@ -70,7 +96,14 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
       const db = c.get("rawDb") ?? getDb();
       await ensureNowTables(db);
       const input = c.req.valid<UpdateNowProfileInput>("json");
-      const result = await updateNowProfile(db, input);
+      const patch: Parameters<typeof updateNowProfile>[1] = {};
+      if (input.emoji !== undefined) patch.emoji = input.emoji;
+      if (input.statusText !== undefined) patch.statusText = input.statusText;
+      if (input.location !== undefined) patch.location = input.location;
+      if (input.noteMarkdown !== undefined) patch.noteMarkdown = input.noteMarkdown;
+      if (input.sections !== undefined) patch.sections = input.sections;
+      if (input.images !== undefined) patch.images = normalizeImageUrls(input.images);
+      const result = await updateNowProfile(db, patch);
       const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
       setCacheScope(c, NOW_CACHE_SCOPE);
       return c.json({
@@ -113,11 +146,13 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
       await ensureNowTables(db);
       const input = c.req.valid<CreateUsesItemInput>("json");
       const url = normalizeOptionalUrl(input.url);
+      const imageUrl = normalizeOptionalImageUrl(input.imageUrl);
       const created = await createUsesItem(db, {
         category: input.category,
         name: input.name,
         subtitle: input.subtitle,
         url,
+        imageUrl,
         tags: input.tags,
         sortOrder: input.sortOrder,
       });
@@ -139,6 +174,7 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
       if (input.name !== undefined) patch.name = input.name;
       if (input.subtitle !== undefined) patch.subtitle = input.subtitle;
       if (input.url !== undefined) patch.url = normalizeOptionalUrl(input.url);
+      if (input.imageUrl !== undefined) patch.imageUrl = normalizeOptionalImageUrl(input.imageUrl);
       if (input.tags !== undefined) patch.tags = input.tags;
       if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
 

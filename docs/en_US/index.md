@@ -5,8 +5,8 @@
 ## Highlights
 
 - **Zero client JS, pure SSR**: Both `/now` and `/uses` render purely via `@openrin/jsx` and Less, exporting localized `mirrorPaths` for instant edge caching and R2 static mirrors.
-- **IndieWeb `/now` page**: Displays an emoji, status line, optional city/location, and updated date above 2-column pure-white "Currently" cards, an optional Markdown note sanitized via `@openrin/markdown/edge`, and a collapsible `<details>` snapshot timeline.
-- **Categorized `/uses` page**: Groups gear into `hardware`, `software`, `desk`, and `dev-tools` pure-white cards with subtitles, spec tags, and validated `http`/`https` links.
+- **IndieWeb `/now` page**: Displays an emoji, status line, optional city/location, and updated date, supports up to 4 photos (featured 16:9 frame or responsive gallery grid), 2-column pure-white "Currently" cards, an optional Markdown note sanitized via `@openrin/markdown/edge`, and a collapsible `<details>` snapshot timeline.
+- **Categorized `/uses` page**: Groups gear into `hardware`, `software`, `desk`, and `dev-tools` pure-white cards with optional gear thumbnails, subtitles, spec tags, and validated `http`/`https` links.
 - **Automatic snapshots & MCP ready**: Archives the previous `now_profile` state whenever content changes (capped at 50 snapshots), ships 4 locales (`en`, `zh-CN`, `zh-TW`, `ja`), and exposes 5 MCP tools.
 
 ## Preview
@@ -46,11 +46,11 @@ RIN_PLUGINS="openRin/plugin-now#main"
 | `serverCapabilities.publicReadRoutes` | `["/v1/now"]` |
 | `serverCapabilities.services` | `["db", "router", "mcp"]` |
 
-### Database Schema (`0001_init_now`)
+### Database Schema (`0001_init_now`, `0002_add_images`)
 
-- `now_profile`: Singleton row (`id = 1`) storing emoji, status text, location, Markdown note, section cards JSON (`sections_json`), and `updated_at`.
-- `now_snapshots`: Automatically archives the previous non-empty `now_profile` state whenever content changes, pruned to at most 50 snapshots.
-- `uses_items`: Stores `/uses` items with category, name, subtitle, optional `http`/`https` URL, tags JSON, sort order, and timestamps.
+- `now_profile`: Singleton row (`id = 1`) storing emoji, status text, location, photos JSON (`images_json`, up to 4), Markdown note, section cards JSON (`sections_json`), and `updated_at`.
+- `now_snapshots`: Automatically archives the previous non-empty `now_profile` state (including `images_json`) whenever content changes, pruned to at most 50 snapshots.
+- `uses_items`: Stores `/uses` items with category, name, subtitle, optional `http`/`https` URL, optional `image_url`, tags JSON, sort order, and timestamps.
 
 ### Public Read HTTP API
 

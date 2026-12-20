@@ -1,5 +1,6 @@
 import type { RinD1Database } from "@openrin/contracts";
 import {
+  MAX_NOW_IMAGES,
   MAX_NOW_SECTIONS,
   MAX_NOW_SNAPSHOTS,
   MAX_SECTION_ITEMS,
@@ -15,6 +16,7 @@ interface ProfileRow {
   location: string;
   note_markdown: string;
   sections_json: string;
+  images_json: string;
   updated_at: string;
 }
 
@@ -25,7 +27,22 @@ interface SnapshotRow {
   location: string;
   note_markdown: string;
   sections_json: string;
+  images_json: string;
   created_at: string;
+}
+
+function parseImages(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((it): it is string => typeof it === "string")
+      .map((it) => it.trim())
+      .filter(Boolean)
+      .slice(0, MAX_NOW_IMAGES);
+  } catch {
+    return [];
+  }
 }
 
 function parseSections(raw: string): NowSectionDTO[] {
@@ -61,6 +78,7 @@ function mapProfileRow(row: ProfileRow): NowProfileDTO {
     location: row.location ?? "",
     noteMarkdown: row.note_markdown ?? "",
     sections: parseSections(row.sections_json),
+    images: parseImages(row.images_json ?? "[]"),
     updatedAt: row.updated_at,
   };
 }
@@ -73,6 +91,7 @@ function mapSnapshotRow(row: SnapshotRow): NowSnapshotDTO {
     location: row.location ?? "",
     noteMarkdown: row.note_markdown ?? "",
     sections: parseSections(row.sections_json),
+    images: parseImages(row.images_json ?? "[]"),
     createdAt: row.created_at,
   };
 }
@@ -83,6 +102,7 @@ export function hasNowProfileContent(profile: Omit<NowProfileDTO, "updatedAt">):
       profile.statusText.trim() ||
       profile.location.trim() ||
       profile.noteMarkdown.trim() ||
+      profile.images.length > 0 ||
       profile.sections.some((sec) => sec.title.trim() && sec.items.length > 0),
   );
 }
@@ -114,6 +134,7 @@ export async function updateNowProfile(
     location?: string;
     noteMarkdown?: string;
     sections?: NowSectionDTO[];
+    images?: string[];
   },
   nowIso = new Date().toISOString(),
 ): Promise<{ profile: NowProfileDTO; archivedSnapshot: boolean }> {
@@ -135,10 +156,19 @@ export async function updateNowProfile(
               .slice(0, MAX_SECTION_ITEMS),
           }))
         : existing?.sections ?? [],
+    images:
+      patch.images !== undefined
+        ? patch.images
+            .map((src) => src.trim())
+            .filter(Boolean)
+            .slice(0, MAX_NOW_IMAGES)
+        : existing?.images ?? [],
   };
 
   const nextSectionsJson = JSON.stringify(next.sections);
   const existingSectionsJson = existing ? JSON.stringify(existing.sections) : "[]";
+  const nextImagesJson = JSON.stringify(next.images);
+  const existingImagesJson = existing ? JSON.stringify(existing.images) : "[]";
 
   const changed =
     existing !== null &&
@@ -146,7 +176,8 @@ export async function updateNowProfile(
       existing.statusText !== next.statusText ||
       existing.location !== next.location ||
       existing.noteMarkdown !== next.noteMarkdown ||
-      existingSectionsJson !== nextSectionsJson);
+      existingSectionsJson !== nextSectionsJson ||
+      existingImagesJson !== nextImagesJson);
 
   const shouldArchive = existing !== null && changed && hasNowProfileContent(existing);
 
@@ -156,8 +187,8 @@ export async function updateNowProfile(
       db
         .prepare(
           `INSERT INTO now_snapshots (
-            emoji, status_text, location, note_markdown, sections_json, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?)`,
+            emoji, status_text, location, note_markdown, sections_json, images_json, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           existing.emoji,
@@ -165,6 +196,7 @@ export async function updateNowProfile(
           existing.location,
           existing.noteMarkdown,
           existingSectionsJson,
+          existingImagesJson,
           existing.updatedAt || nowIso,
         ),
     );
@@ -174,14 +206,15 @@ export async function updateNowProfile(
     db
       .prepare(
         `INSERT INTO now_profile (
-          id, emoji, status_text, location, note_markdown, sections_json, updated_at
-        ) VALUES (1, ?, ?, ?, ?, ?, ?)
+          id, emoji, status_text, location, note_markdown, sections_json, images_json, updated_at
+        ) VALUES (1, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           emoji = excluded.emoji,
           status_text = excluded.status_text,
           location = excluded.location,
           note_markdown = excluded.note_markdown,
           sections_json = excluded.sections_json,
+          images_json = excluded.images_json,
           updated_at = excluded.updated_at`,
       )
       .bind(
@@ -190,6 +223,7 @@ export async function updateNowProfile(
         next.location,
         next.noteMarkdown,
         nextSectionsJson,
+        nextImagesJson,
         nowIso,
       ),
   );

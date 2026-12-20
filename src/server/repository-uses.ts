@@ -13,6 +13,7 @@ interface UsesRow {
   name: string;
   subtitle: string;
   url: string;
+  image_url: string;
   tags_json: string;
   sort_order: number;
   created_at: string;
@@ -40,6 +41,7 @@ function mapUsesRow(row: UsesRow): UsesItemDTO {
     name: row.name,
     subtitle: row.subtitle ?? "",
     url: row.url ?? "",
+    imageUrl: row.image_url ?? "",
     tags: parseTags(row.tags_json),
     sortOrder: Number(row.sort_order ?? 0),
     createdAt: row.created_at,
@@ -108,6 +110,7 @@ export async function createUsesItem(
     name: string;
     subtitle?: string;
     url?: string;
+    imageUrl?: string;
     tags?: string[];
     sortOrder?: number;
   },
@@ -120,8 +123,8 @@ export async function createUsesItem(
   const row = await db
     .prepare(
       `INSERT INTO uses_items (
-        category, name, subtitle, url, tags_json, sort_order, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        category, name, subtitle, url, image_url, tags_json, sort_order, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       RETURNING *`,
     )
     .bind(
@@ -129,6 +132,7 @@ export async function createUsesItem(
       input.name.trim(),
       (input.subtitle ?? "").trim(),
       (input.url ?? "").trim(),
+      (input.imageUrl ?? "").trim(),
       JSON.stringify(tags),
       Math.trunc(input.sortOrder ?? 0),
       nowIso,
@@ -149,6 +153,7 @@ export async function updateUsesItem(
     name?: string;
     subtitle?: string;
     url?: string;
+    imageUrl?: string;
     tags?: string[];
     sortOrder?: number;
   },
@@ -168,7 +173,7 @@ export async function updateUsesItem(
   const row = await db
     .prepare(
       `UPDATE uses_items
-       SET category = ?, name = ?, subtitle = ?, url = ?, tags_json = ?, sort_order = ?, updated_at = ?
+       SET category = ?, name = ?, subtitle = ?, url = ?, image_url = ?, tags_json = ?, sort_order = ?, updated_at = ?
        WHERE id = ?
        RETURNING *`,
     )
@@ -177,6 +182,7 @@ export async function updateUsesItem(
       input.name !== undefined ? input.name.trim() : existing.name,
       input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle,
       input.url !== undefined ? input.url.trim() : existing.url,
+      input.imageUrl !== undefined ? input.imageUrl.trim() : existing.imageUrl,
       JSON.stringify(tags),
       input.sortOrder !== undefined ? Math.trunc(input.sortOrder) : existing.sortOrder,
       nowIso,

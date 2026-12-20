@@ -5,8 +5,8 @@
 ## 核心亮点
 
 - **零客户端 JS，纯 SSR 极速渲染**：`/now` 与 `/uses` 均基于 `@openrin/jsx` 与纯 Less 渲染，导出多语言 `mirrorPaths`，天然适配边缘缓存与 R2 静态镜像。
-- **IndieWeb 近况主页（`/now`）**：展示表情符号、一句话状态、可选所在城市与更新日期，下方以双栏白底卡片呈现「正在做 / 在读 / 在听 / 在探索」等当前条目，支持通过 `@openrin/markdown/edge` 安全渲染的 Markdown 随记，以及可折叠的历史快照时间线。
-- **分类装备清单（`/uses`）**：按硬件（`hardware`）、软件（`software`）、桌面（`desk`）与开发工具（`dev-tools`）分组展示装备名称、副标题、规格标签与安全的 `http/https` 外链。
+- **IndieWeb 近况主页（`/now`）**：展示表情符号、一句话状态、可选所在城市与更新日期，支持最多 4 张配图（单图宽幅大图、多图响应式图集），下方以双栏白底卡片呈现「正在做 / 在读 / 在听 / 在探索」等当前条目，支持通过 `@openrin/markdown/edge` 安全渲染的 Markdown 随记，以及可折叠的历史快照时间线。
+- **分类装备清单（`/uses`）**：按硬件（`hardware`）、软件（`software`）、桌面（`desk`）与开发工具（`dev-tools`）分组展示装备名称、副标题、可选配图缩略图、规格标签与安全的 `http/https` 外链。
 - **自动快照归档与 MCP 集成**：每次更新 `/now` 内容时自动将上一版归档至 `now_snapshots`（上限 50 条）；同时内置四语言界面（`en` / `zh-CN` / `zh-TW` / `ja`）与 5 个 MCP 工具。
 
 ## 界面预览
@@ -46,11 +46,11 @@ RIN_PLUGINS="openRin/plugin-now#main"
 | `serverCapabilities.publicReadRoutes` | `["/v1/now"]` |
 | `serverCapabilities.services` | `["db", "router", "mcp"]` |
 
-### 数据库表与迁移（`0001_init_now`）
+### 数据库表与迁移（`0001_init_now`、`0002_add_images`）
 
-- `now_profile`：单行表（`id = 1`），保存当前近况表情、状态文案、位置、Markdown 随记、双栏卡片 JSON（`sections_json`）与更新时间。
-- `now_snapshots`：自动保存历史 `/now` 状态快照，仅在内容发生实质变更时归档上一版，并自动裁剪至最多 50 条。
-- `uses_items`：保存 `/uses` 装备条目（分类、名称、副标题、可选 `http/https` 外链、标签 JSON 与排序值）。
+- `now_profile`：单行表（`id = 1`），保存当前近况表情、状态文案、位置、配图 JSON（`images_json`，最多 4 张）、Markdown 随记、双栏卡片 JSON（`sections_json`）与更新时间。
+- `now_snapshots`：自动保存历史 `/now` 状态快照（含 `images_json`），仅在内容发生实质变更时归档上一版，并自动裁剪至最多 50 条。
+- `uses_items`：保存 `/uses` 装备条目（分类、名称、副标题、可选 `http/https` 外链、可选装备图片 `image_url`、标签 JSON 与排序值）。
 
 ### 公开只读 HTTP API
 

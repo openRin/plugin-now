@@ -6,6 +6,7 @@ import {
   RinButton,
   RinColumn,
   RinEmptyState,
+  RinImage,
   RinInput,
   RinRow,
   RinSelect,
@@ -129,18 +130,27 @@ function onCategoryUpdate(val: string | number): void {
           <tbody>
             <tr v-for="item in props.items" :key="item.id" class="uses-row">
               <td class="uses-cell-main">
-                <div class="uses-item-main">
-                  <a
-                    v-if="item.url"
-                    :href="item.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="uses-item-name"
-                  >
-                    {{ item.name }}
-                  </a>
-                  <span v-else class="uses-item-name">{{ item.name }}</span>
-                  <span v-if="item.subtitle" class="uses-item-sub">{{ item.subtitle }}</span>
+                <div class="uses-item-cell-wrap">
+                  <RinImage
+                    v-if="item.imageUrl"
+                    :src="item.imageUrl"
+                    :alt="item.name"
+                    size="sm"
+                    class="uses-item-thumb"
+                  />
+                  <div class="uses-item-main">
+                    <a
+                      v-if="item.url"
+                      :href="item.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="uses-item-name"
+                    >
+                      {{ item.name }}
+                    </a>
+                    <span v-else class="uses-item-name">{{ item.name }}</span>
+                    <span v-if="item.subtitle" class="uses-item-sub">{{ item.subtitle }}</span>
+                  </div>
                 </div>
               </td>
               <td class="uses-cell-nowrap">
@@ -261,11 +271,29 @@ function onCategoryUpdate(val: string | number): void {
   max-width: 24rem;
 }
 
+.uses-item-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+
+.uses-item-thumb {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--rin-radius-sm, 0.5rem);
+  border: 1px solid var(--rin-border);
+  object-fit: cover;
+  background: var(--rin-surface-subtle);
+}
+
 .uses-item-main {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
   min-width: 0;
+  flex: 1 1 auto;
 }
 
 .uses-item-name {

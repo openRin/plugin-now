@@ -59,6 +59,11 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
             required: ["title", "items"],
           },
         },
+        images: {
+          type: "array",
+          description: "Optional photo URLs (up to 4, http(s):// or site-relative / path)",
+          items: { type: "string" },
+        },
       },
     },
     mutating: true,
@@ -69,6 +74,9 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
         if (typeof a[key] === "string") body[key] = a[key];
       }
       if (Array.isArray(a.sections)) body.sections = a.sections;
+      if (Array.isArray(a.images)) {
+        body.images = a.images.filter((it): it is string => typeof it === "string");
+      }
       return {
         path: "/v1/admin/now/profile",
         method: "PUT",
@@ -123,6 +131,10 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
         name: { type: "string" },
         subtitle: { type: "string" },
         url: { type: "string", description: "Optional http:// or https:// link" },
+        imageUrl: {
+          type: "string",
+          description: "Optional gear image URL (http(s):// or site-relative / path)",
+        },
         tags: { type: "array", items: { type: "string" } },
         sortOrder: { type: "integer" },
       },
@@ -132,7 +144,7 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
     execute: mcpApiExec(true, (a) => {
       const id = num(a.id);
       const body: Record<string, unknown> = {};
-      for (const key of ["category", "name", "subtitle", "url"] as const) {
+      for (const key of ["category", "name", "subtitle", "url", "imageUrl"] as const) {
         const val = str(a[key]);
         if (val !== undefined) body[key] = val;
       }

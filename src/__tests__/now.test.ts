@@ -5,16 +5,18 @@ import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { MAX_NOW_SNAPSHOTS, NOW_CACHE_SCOPE, NOW_PLUGIN_ID } from "../lib/types.ts";
-import { sanitizeHttpUrl } from "../lib/url-guard.ts";
+import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
 import { ensureNowTables, NOW_MIGRATIONS } from "../migrations.ts";
 import { nowServerPlugin } from "../server.ts";
 import { NOW_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createNowPublicRoutes } from "../server/public-routes.ts";
+import { createNowAdminRoutes } from "../server/routes.ts";
 import {
   createUsesItem,
   deleteNowSnapshot,
   deleteUsesItem,
   getNowProfile,
+  hasNowProfileContent,
   listNowSnapshots,
   listUsesItems,
   updateNowProfile,
@@ -87,6 +89,24 @@ describe("URL guard & Markdown sanitization", () => {
     expect(sanitizeHttpUrl("file:///etc/passwd")).toBeNull();
     expect(sanitizeHttpUrl("https://user:pass@example.com")).toBeNull();
     expect(sanitizeHttpUrl("   ")).toBeNull();
+  });
+
+  test("sanitizeImageUrl allows http/https and safe site-relative paths", () => {
+    expect(sanitizeImageUrl("https://cdn.example.com/photo.webp")).toBe(
+      "https://cdn.example.com/photo.webp",
+    );
+    expect(sanitizeImageUrl("http://example.com/a.png")).toBe("http://example.com/a.png");
+    expect(sanitizeImageUrl("/api/v1/media/abc.webp")).toBe("/api/v1/media/abc.webp");
+    expect(sanitizeImageUrl("/blob/123")).toBe("/blob/123");
+    expect(sanitizeImageUrl("//evil.com/x.png")).toBeNull();
+    expect(sanitizeImageUrl("/bad\\path.png")).toBeNull();
+    expect(sanitizeImageUrl("/path with space.png")).toBeNull();
+    expect(sanitizeImageUrl("/bad\npath.png")).toBeNull();
+    expect(sanitizeImageUrl("javascript:alert(1)")).toBeNull();
+    expect(sanitizeImageUrl("data:image/png;base64,abc")).toBeNull();
+    expect(sanitizeImageUrl("https://user:pass@example.com/a.png")).toBeNull();
+    expect(sanitizeImageUrl("   ")).toBeNull();
+    expect(sanitizeImageUrl(`/${"a".repeat(500)}`)).toBeNull();
   });
 
   test("renderSafeNowMarkdown renders markdown and strips scripts/event handlers", async () => {
@@ -212,6 +232,121 @@ describe("D1 repository: profile, snapshots, and uses CRUD", () => {
     expect(await deleteUsesItem(db, b.id)).toBe(false);
     raw.close();
   });
+
+  test("idempotent migration upgrades legacy schema without losing data", async () => {
+    const { db, raw } = createSqliteD1();
+    expect(NOW_MIGRATIONS.map((m) => m.name)).toEqual(["0001_init_now", "0002_add_images"]);
+    expect(NOW_MIGRATIONS[1]!.ownedTables).toEqual([
+      "now_profile",
+      "now_snapshots",
+      "uses_items",
+    ]);
+
+    // Apply legacy v1 schema without image columns
+    raw.exec(NOW_MIGRATIONS[0]!.sql);
+    raw
+      .query(
+        `INSERT INTO now_profile (id, emoji, status_text, location, note_markdown, sections_json, updated_at)
+         VALUES (1, '☕', 'Legacy status', 'Osaka', 'Old note', '[]', '2026-11-01T00:00:00.000Z')`,
+      )
+      .run();
+    raw
+      .query(
+        `INSERT INTO now_snapshots (emoji, status_text, location, note_markdown, sections_json, created_at)
+         VALUES ('🌙', 'Old snapshot', 'Kyoto', '', '[]', '2026-10-01T00:00:00.000Z')`,
+      )
+      .run();
+    raw
+      .query(
+        `INSERT INTO uses_items (category, name, subtitle, url, tags_json, sort_order, created_at, updated_at)
+         VALUES ('hardware', 'Legacy Keyboard', 'Tactile', 'https://example.com', '[]', 1, '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`,
+      )
+      .run();
+
+    // Upgrading via ensureNowTables is idempotent and preserves all rows
+    await ensureNowTables(db);
+    await ensureNowTables(db);
+
+    const profile = await getNowProfile(db);
+    expect(profile?.statusText).toBe("Legacy status");
+    expect(profile?.images).toEqual([]);
+
+    const snaps = await listNowSnapshots(db);
+    expect(snaps[0]?.statusText).toBe("Old snapshot");
+    expect(snaps[0]?.images).toEqual([]);
+
+    const uses = await listUsesItems(db);
+    expect(uses.items[0]?.name).toBe("Legacy Keyboard");
+    expect(uses.items[0]?.imageUrl).toBe("");
+
+    // Sequential NOW_MIGRATIONS on a brand-new DB also succeed cleanly
+    const fresh = createSqliteD1();
+    fresh.raw.exec(NOW_MIGRATIONS[0]!.sql);
+    fresh.raw.exec(NOW_MIGRATIONS[1]!.sql);
+    const freshProfile = await updateNowProfile(fresh.db, {
+      images: ["/api/v1/media/fresh.webp"],
+    });
+    expect(freshProfile.profile.images).toEqual(["/api/v1/media/fresh.webp"]);
+    fresh.raw.close();
+    raw.close();
+  });
+
+  test("images trigger snapshot archiving and persist on uses items", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureNowTables(db);
+
+    expect(
+      hasNowProfileContent({
+        emoji: "",
+        statusText: "",
+        location: "",
+        noteMarkdown: "",
+        sections: [],
+        images: ["/api/v1/media/only-photo.webp"],
+      }),
+    ).toBe(true);
+
+    const first = await updateNowProfile(
+      db,
+      {
+        statusText: "Weekend hike",
+        images: ["/api/v1/media/p1.webp", "https://cdn.example.com/p2.jpg"],
+      },
+      "2026-12-10T00:00:00.000Z",
+    );
+    expect(first.archivedSnapshot).toBe(false);
+    expect(first.profile.images).toEqual([
+      "/api/v1/media/p1.webp",
+      "https://cdn.example.com/p2.jpg",
+    ]);
+
+    // Changing only images archives previous state with its images
+    const second = await updateNowProfile(
+      db,
+      { images: ["/api/v1/media/p3.webp"] },
+      "2026-12-11T00:00:00.000Z",
+    );
+    expect(second.archivedSnapshot).toBe(true);
+    const snaps = await listNowSnapshots(db);
+    expect(snaps).toHaveLength(1);
+    expect(snaps[0]!.images).toEqual([
+      "/api/v1/media/p1.webp",
+      "https://cdn.example.com/p2.jpg",
+    ]);
+
+    const item = await createUsesItem(db, {
+      category: "hardware",
+      name: "Sony A7C II",
+      imageUrl: "/api/v1/media/camera.webp",
+    });
+    expect(item.imageUrl).toBe("/api/v1/media/camera.webp");
+
+    const updated = await updateUsesItem(db, item.id, {
+      imageUrl: "https://cdn.example.com/camera-v2.webp",
+    });
+    expect(updated?.imageUrl).toBe("https://cdn.example.com/camera-v2.webp");
+    raw.close();
+  });
 });
 
 describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
@@ -334,6 +469,220 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(usesHtml).toContain("https://neovim.io/");
     expect(usesHtml).not.toContain("javascript:alert(1)");
     expect(usesHtml).toContain("Dev Tools");
+
+    // Verify single-photo /now layout
+    await updateNowProfile(db, {
+      emoji: "",
+      statusText: "",
+      location: "",
+      noteMarkdown: "",
+      sections: [],
+      images: ["/api/v1/media/featured.webp"],
+    });
+    const singleLoaded = await nowPage.load(
+      { path: "/now", url: new URL("https://site.example/now"), db, site: {}, preloadedSite: { locale: "en" } },
+      {},
+    );
+    const singleHtml = renderNode(
+      nowPage.render({
+        data: singleLoaded!.data,
+        theme: {},
+        site: { locale: "en" },
+        render: {},
+        slots: {},
+        renderIsland: () => {
+          throw new Error("plugin-now must not render client islands");
+        },
+        url: new URL("https://site.example/now"),
+      }) as never,
+    );
+    expect(singleHtml).toContain("rin-now-photo-single");
+    expect(singleHtml).toContain("/api/v1/media/featured.webp");
+    expect(singleHtml).not.toContain("Nothing posted yet");
+
+    // Verify 3-photo gallery grid and /uses thumbnail + unsafe image filtering
+    await updateNowProfile(db, {
+      images: [
+        "/api/v1/media/1.webp",
+        "https://cdn.example.com/2.webp",
+        "/blob/3.png",
+        "javascript:alert(1)",
+      ],
+    });
+    const gridLoaded = await nowPage.load(
+      { path: "/now", url: new URL("https://site.example/now"), db, site: {}, preloadedSite: { locale: "en" } },
+      {},
+    );
+    const gridHtml = renderNode(
+      nowPage.render({
+        data: gridLoaded!.data,
+        theme: {},
+        site: { locale: "en" },
+        render: {},
+        slots: {},
+        renderIsland: () => {
+          throw new Error("plugin-now must not render client islands");
+        },
+        url: new URL("https://site.example/now"),
+      }) as never,
+    );
+    expect(gridHtml).toContain("rin-now-photos-grid");
+    expect(gridHtml).toContain('data-count="3"');
+    expect(gridHtml).not.toContain("javascript:alert(1)");
+
+    await createUsesItem(db, {
+      category: "hardware",
+      name: "Studio Display",
+      imageUrl: "/api/v1/media/display.webp",
+    });
+    await createUsesItem(db, {
+      category: "desk",
+      name: "Bad Image Item",
+      imageUrl: "//evil.example/tracker.png",
+    });
+    const usesWithImgLoaded = await usesPage.load(
+      { path: "/uses", url: new URL("https://site.example/uses"), db, site: {}, preloadedSite: { locale: "en" } },
+      {},
+    );
+    const usesWithImgHtml = renderNode(
+      usesPage.render({
+        data: usesWithImgLoaded!.data,
+        theme: {},
+        site: { locale: "en" },
+        render: {},
+        slots: {},
+        renderIsland: () => {
+          throw new Error("plugin-now must not render client islands");
+        },
+        url: new URL("https://site.example/uses"),
+      }) as never,
+    );
+    expect(usesWithImgHtml).toContain("rin-uses-card-thumb");
+    expect(usesWithImgHtml).toContain("/api/v1/media/display.webp");
+    expect(usesWithImgHtml).not.toContain("//evil.example/tracker.png");
+    raw.close();
+  });
+
+  test("admin routes validate image URLs and MCP tools forward image fields", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureNowTables(db);
+    const adminApp = createNowAdminRoutes(() => db);
+
+    const makeAuthReq = (path: string, method: string, body?: unknown) =>
+      new Request(`https://site.example${path}`, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+      });
+
+    const capturedCalls: Array<{ path: string; method: string; body?: unknown }> = [];
+    const mockCtx = {
+      origin: "https://site.example",
+      headers: new Headers(),
+      user: { id: 1, role: "admin", permissions: ["site:manage"] },
+      authMode: "session" as const,
+      sessionId: "sess-1",
+      db: db as never,
+      rawDb: db as never,
+      internalFetch: async (req: Request) => {
+        const url = new URL(req.url);
+        const body = req.method === "DELETE" ? undefined : await req.json();
+        capturedCalls.push({ path: url.pathname, method: req.method, body });
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+    };
+
+    const updateNowTool = NOW_MCP_TOOLS.find((t) => t.name === "update_now_status")!;
+    await updateNowTool.execute(
+      { statusText: "With photos", images: ["/api/v1/media/a.webp", "https://example.com/b.jpg"] },
+      mockCtx as never,
+    );
+    const upsertUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "upsert_uses_item")!;
+    await upsertUsesTool.execute(
+      { category: "hardware", name: "Lens", imageUrl: "/api/v1/media/lens.webp" },
+      mockCtx as never,
+    );
+
+    expect(capturedCalls).toEqual([
+      {
+        path: "/v1/admin/now/profile",
+        method: "PUT",
+        body: {
+          statusText: "With photos",
+          images: ["/api/v1/media/a.webp", "https://example.com/b.jpg"],
+        },
+      },
+      {
+        path: "/v1/admin/now/uses",
+        method: "POST",
+        body: {
+          category: "hardware",
+          name: "Lens",
+          imageUrl: "/api/v1/media/lens.webp",
+        },
+      },
+    ]);
+
+    // Verify route-level validation with a real router wrapper injecting user
+    const { Router } = await import("@openrin/contracts/router");
+    const testRouter = new Router();
+    testRouter.onError((err, c) => {
+      const status = (err as { status?: number }).status ?? 500;
+      return c.json({ error: err.message }, status as 400);
+    });
+    testRouter.use("*", async (c, next) => {
+      c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+      await next();
+    });
+    testRouter.route("/api/v1/admin/now", adminApp as never);
+
+    const badProfile = await testRouter.fetch(
+      makeAuthReq("/api/v1/admin/now/profile", "PUT", { images: ["javascript:alert(1)"] }),
+    );
+    expect(badProfile.status).toBe(400);
+
+    const okProfile = await testRouter.fetch(
+      makeAuthReq("/api/v1/admin/now/profile", "PUT", {
+        statusText: "Valid",
+        images: ["/api/v1/media/ok.webp", "https://cdn.example.com/ok.jpg"],
+      }),
+    );
+    expect(okProfile.status).toBe(200);
+    const okProfileJson = (await okProfile.json()) as { profile: { images: string[] } };
+    expect(okProfileJson.profile.images).toEqual([
+      "/api/v1/media/ok.webp",
+      "https://cdn.example.com/ok.jpg",
+    ]);
+
+    const badUses = await testRouter.fetch(
+      makeAuthReq("/api/v1/admin/now/uses", "POST", {
+        category: "hardware",
+        name: "Bad",
+        imageUrl: "//evil.com/x.png",
+      }),
+    );
+    expect(badUses.status).toBe(400);
+
+    const okUses = await testRouter.fetch(
+      makeAuthReq("/api/v1/admin/now/uses", "POST", {
+        category: "hardware",
+        name: "Good",
+        imageUrl: "/api/v1/media/good.webp",
+      }),
+    );
+    expect(okUses.status).toBe(201);
+    const okUsesJson = (await okUses.json()) as { item: { id: number; imageUrl: string } };
+    expect(okUsesJson.item.imageUrl).toBe("/api/v1/media/good.webp");
+
+    const badPutUses = await testRouter.fetch(
+      makeAuthReq(`/api/v1/admin/now/uses/${okUsesJson.item.id}`, "PUT", {
+        imageUrl: "data:image/png;base64,abc",
+      }),
+    );
+    expect(badPutUses.status).toBe(400);
     raw.close();
   });
 
@@ -447,7 +796,13 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(styles).not.toMatch(/border-left|border-inline-start/i);
     expect(styles).not.toContain('@import "@openrin/ui/styles/');
 
-    for (const vueName of ["NowPage.vue", "NowStatusTab.vue", "UsesListTab.vue", "UsesItemDialog.vue"]) {
+    for (const vueName of [
+      "NowPage.vue",
+      "NowStatusTab.vue",
+      "NowPhotosField.vue",
+      "UsesListTab.vue",
+      "UsesItemDialog.vue",
+    ]) {
       const src = await Bun.file(new URL(`../admin/${vueName}`, import.meta.url)).text();
       expect(src).not.toMatch(/border-left|border-inline-start/i);
       expect(src).not.toContain('@import "@openrin/ui/styles/');

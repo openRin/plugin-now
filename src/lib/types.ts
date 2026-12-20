@@ -8,6 +8,7 @@ export type UsesCategory = (typeof USES_CATEGORIES)[number];
 
 export const MAX_NOW_SECTIONS = 8;
 export const MAX_SECTION_ITEMS = 12;
+export const MAX_NOW_IMAGES = 4;
 export const MAX_NOW_SNAPSHOTS = 50;
 export const PUBLIC_SNAPSHOT_LIMIT = 20;
 export const MAX_USES_TAGS = 10;
@@ -26,6 +27,7 @@ export interface NowProfileDTO {
   location: string;
   noteMarkdown: string;
   sections: NowSectionDTO[];
+  images: string[];
   updatedAt: string;
 }
 
@@ -36,6 +38,7 @@ export interface NowSnapshotDTO {
   location: string;
   noteMarkdown: string;
   sections: NowSectionDTO[];
+  images: string[];
   createdAt: string;
 }
 
@@ -45,6 +48,7 @@ export interface UsesItemDTO {
   name: string;
   subtitle: string;
   url: string;
+  imageUrl: string;
   tags: string[];
   sortOrder: number;
   createdAt: string;
@@ -76,6 +80,9 @@ export const UpdateNowProfileSchema = v.object({
   location: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(120))),
   noteMarkdown: v.optional(v.pipe(v.string(), v.maxLength(10_000))),
   sections: v.optional(v.pipe(v.array(NowSectionSchema), v.maxLength(MAX_NOW_SECTIONS))),
+  images: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.maxLength(500))), v.maxLength(MAX_NOW_IMAGES)),
+  ),
 });
 
 export const CreateUsesItemSchema = v.object({
@@ -83,6 +90,7 @@ export const CreateUsesItemSchema = v.object({
   name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120)),
   subtitle: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
   url: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  imageUrl: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
   tags: v.optional(
     v.pipe(
       v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),
@@ -97,6 +105,7 @@ export const UpdateUsesItemSchema = v.object({
   name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(120))),
   subtitle: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(240))),
   url: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  imageUrl: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
   tags: v.optional(
     v.pipe(
       v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(40))),

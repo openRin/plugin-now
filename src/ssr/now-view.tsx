@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, Clock, MapPin } from "lucide";
 import { getNowPublicCopy } from "../i18n/public.ts";
 import { localizeNowPath } from "../lib/paths.ts";
 import type { NowProfileDTO, NowSnapshotDTO } from "../lib/types.ts";
+import { sanitizeImageUrl } from "../lib/url-guard.ts";
 
 export interface NowPageData {
   profile: NowProfileDTO | null;
@@ -30,12 +31,16 @@ export function renderNowContent(
   const copy = getNowPublicCopy(locale);
   const profile = data.profile;
   const usesHref = localizeNowPath("/uses", locale, defaultLocale);
+  const safeImages = (profile?.images ?? [])
+    .map((src) => sanitizeImageUrl(src))
+    .filter((src): src is string => Boolean(src));
   const hasProfile = Boolean(
     profile &&
       (profile.emoji ||
         profile.statusText ||
         profile.location ||
         data.renderedNoteHtml ||
+        safeImages.length > 0 ||
         profile.sections.length > 0),
   );
 
@@ -98,6 +103,30 @@ export function renderNowContent(
           </Surface>
         ) : (
           <Column gap={5}>
+            {safeImages.length === 1 ? (
+              <figure class="rin-now-photo-single">
+                <img
+                  src={safeImages[0]}
+                  alt={profile?.statusText || copy.title}
+                  loading="lazy"
+                  decoding="async"
+                />
+              </figure>
+            ) : safeImages.length > 1 ? (
+              <div class="rin-now-photos-grid" data-count={String(safeImages.length)}>
+                {safeImages.map((src, idx) => (
+                  <figure key={`${src}-${idx}`} class="rin-now-photo-item">
+                    <img
+                      src={src}
+                      alt={`${profile?.statusText || copy.title} (${idx + 1})`}
+                      loading="lazy"
+                      decoding="async"
+                    />
+                  </figure>
+                ))}
+              </div>
+            ) : null}
+
             {profile && profile.sections.length > 0 ? (
               <div class="rin-now-sections-grid">
                 {profile.sections.map((section, idx) => (

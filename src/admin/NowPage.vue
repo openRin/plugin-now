@@ -46,6 +46,7 @@ function onTabChange(val: string): void {
       v-model:status-text="admin.statusText.value"
       v-model:location="admin.location.value"
       v-model:note-markdown="admin.noteMarkdown.value"
+      v-model:images="admin.images.value"
       :sections="admin.sections.value"
       :updated-at="admin.updatedAt.value"
       :snapshots="admin.snapshots.value"

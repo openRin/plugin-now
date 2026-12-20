@@ -16,6 +16,7 @@ export interface ProfilePayload {
   location: string;
   noteMarkdown: string;
   sections: NowSectionDTO[];
+  images: string[];
 }
 
 export interface UsesItemPayload {
@@ -23,6 +24,7 @@ export interface UsesItemPayload {
   name: string;
   subtitle: string;
   url: string;
+  imageUrl: string;
   tags: string[];
   sortOrder: number;
 }
