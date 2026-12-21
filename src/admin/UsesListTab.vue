@@ -2,7 +2,6 @@
 import { useAdminI18n } from "@openrin/admin-runtime";
 import { AdminPagination } from "@openrin/admin-ui";
 import {
-  RinBadge,
   RinButton,
   RinColumn,
   RinEmptyState,
@@ -56,19 +55,6 @@ function categoryLabel(cat: UsesCategory): string {
       return t("nowPlugin.catDesk");
     case "dev-tools":
       return t("nowPlugin.catDevTools");
-  }
-}
-
-function categoryTone(cat: UsesCategory): "default" | "accent" | "muted" | "success" {
-  switch (cat) {
-    case "hardware":
-      return "default";
-    case "software":
-      return "accent";
-    case "desk":
-      return "muted";
-    case "dev-tools":
-      return "success";
   }
 }
 
@@ -153,10 +139,8 @@ function onCategoryUpdate(val: string | number): void {
                   </div>
                 </div>
               </td>
-              <td class="uses-cell-nowrap">
-                <RinBadge :tone="categoryTone(item.category)">
-                  {{ categoryLabel(item.category) }}
-                </RinBadge>
+              <td class="uses-cell-category">
+                {{ categoryLabel(item.category) }}
               </td>
               <td class="uses-cell-tags">
                 <div v-if="item.tags.length > 0" class="uses-tags-row">
@@ -318,7 +302,12 @@ a.uses-item-name:hover {
   white-space: nowrap;
 }
 
-.uses-cell-nowrap,
+.uses-cell-category {
+  color: var(--rin-text-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+
 .uses-cell-actions {
   white-space: nowrap;
 }
