@@ -75,7 +75,9 @@ function onCategoryUpdate(val: string | number): void {
       <RinRow :gap="2" align="center" wrap class="uses-filters">
         <RinInput
           :model-value="props.query"
+          type="search"
           :placeholder="t('nowPlugin.searchPlaceholder')"
+          :aria-label="t('nowPlugin.searchPlaceholder')"
           class="uses-search"
           @update:model-value="onQueryUpdate"
         />

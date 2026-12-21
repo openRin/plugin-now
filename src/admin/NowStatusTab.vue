@@ -104,6 +104,7 @@ const updatedLabel = computed(() => {
                 v-model="sec.title"
                 class="now-flex-1"
                 :placeholder="t('nowPlugin.sectionTitlePlaceholder')"
+                :aria-label="t('nowPlugin.sectionTitlePlaceholder')"
               />
               <RinButton
                 type="button"
