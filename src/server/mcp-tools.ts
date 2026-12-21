@@ -13,7 +13,8 @@ import { getNowProfile, listNowSnapshots, listUsesItems } from "./repository.ts"
 export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: "get_now_page",
-    description: "Fetch the current /now status profile, rendered note HTML, and recent archived snapshots.",
+    description:
+      "Fetch the current /now status profile, rendered note HTML, and recent archived snapshots.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -39,7 +40,8 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
   },
   {
     name: "update_now_status",
-    description: "Update the /now status page profile. Previous non-empty content is automatically archived to snapshots when changed.",
+    description:
+      "Update the /now status page profile. Previous non-empty content is automatically archived to snapshots when changed.",
     inputSchema: {
       type: "object",
       properties: {

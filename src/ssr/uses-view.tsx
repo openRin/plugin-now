@@ -93,11 +93,7 @@ export function renderUsesContent(
         ) : (
           <Column gap={6}>
             {groups.map((group) => (
-              <section
-                key={group.category}
-                id={`uses-${group.category}`}
-                class="rin-uses-section"
-              >
+              <section key={group.category} id={`uses-${group.category}`} class="rin-uses-section">
                 <Column gap={3}>
                   <Row align="center" justify="between" gap={2} class="rin-uses-section-head">
                     <Text as="h2" size="md" weight="semibold">
@@ -120,7 +116,13 @@ export function renderUsesContent(
                           padding="md"
                           class="rin-now-card rin-uses-card"
                         >
-                          <div class={safeImageUrl ? "rin-uses-card-body rin-uses-card-with-thumb" : "rin-uses-card-body"}>
+                          <div
+                            class={
+                              safeImageUrl
+                                ? "rin-uses-card-body rin-uses-card-with-thumb"
+                                : "rin-uses-card-body"
+                            }
+                          >
                             {safeImageUrl ? (
                               <img
                                 src={safeImageUrl}
@@ -131,7 +133,12 @@ export function renderUsesContent(
                               />
                             ) : null}
                             <Column gap={2} class="rin-uses-card-content">
-                              <Row align="start" justify="between" gap={2} class="rin-uses-card-head">
+                              <Row
+                                align="start"
+                                justify="between"
+                                gap={2}
+                                class="rin-uses-card-head"
+                              >
                                 {safeUrl ? (
                                   <a
                                     href={safeUrl}

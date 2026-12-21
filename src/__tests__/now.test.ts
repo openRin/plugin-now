@@ -3,14 +3,13 @@ import { describe, expect, test } from "bun:test";
 import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
+import manifest from "../../rin.plugin.json" with { type: "json" };
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { MAX_NOW_SNAPSHOTS, NOW_CACHE_SCOPE, NOW_PLUGIN_ID } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
 import { ensureNowTables, NOW_MIGRATIONS } from "../migrations.ts";
-import { nowServerPlugin } from "../server.ts";
 import { NOW_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createNowPublicRoutes } from "../server/public-routes.ts";
-import { createNowAdminRoutes } from "../server/routes.ts";
 import {
   createUsesItem,
   deleteNowSnapshot,
@@ -22,13 +21,14 @@ import {
   updateNowProfile,
   updateUsesItem,
 } from "../server/repository.ts";
+import { createNowAdminRoutes } from "../server/routes.ts";
+import { nowServerPlugin } from "../server.ts";
 import {
   type MirrorableSsrPageDefinition,
   nowSsrPlugin,
   resolveNowMirrorPaths,
   resolveUsesMirrorPaths,
 } from "../ssr.tsx";
-import manifest from "../../rin.plugin.json" with { type: "json" };
 
 function createSqliteD1(): { db: RinD1Database; raw: Database } {
   const raw = new Database(":memory:");
@@ -111,7 +111,7 @@ describe("URL guard & Markdown sanitization", () => {
 
   test("renderSafeNowMarkdown renders markdown and strips scripts/event handlers", async () => {
     const html = await renderSafeNowMarkdown(
-      "Hello **world**!\n\n<script>alert(1)</script>\n\n<img src=\"x\" onerror=\"alert(2)\">",
+      'Hello **world**!\n\n<script>alert(1)</script>\n\n<img src="x" onerror="alert(2)">',
     );
     expect(html).toContain("<strong>world</strong>");
     expect(html).not.toContain("<script");
@@ -123,11 +123,7 @@ describe("URL guard & Markdown sanitization", () => {
 describe("D1 repository: profile, snapshots, and uses CRUD", () => {
   test("archives previous now_profile only when content changes and caps at MAX_NOW_SNAPSHOTS", async () => {
     const { db, raw } = createSqliteD1();
-    expect(NOW_MIGRATIONS[0]!.ownedTables).toEqual([
-      "now_profile",
-      "now_snapshots",
-      "uses_items",
-    ]);
+    expect(NOW_MIGRATIONS[0]!.ownedTables).toEqual(["now_profile", "now_snapshots", "uses_items"]);
     await ensureNowTables(db);
 
     expect(await getNowProfile(db)).toBeNull();
@@ -236,11 +232,7 @@ describe("D1 repository: profile, snapshots, and uses CRUD", () => {
   test("idempotent migration upgrades legacy schema without losing data", async () => {
     const { db, raw } = createSqliteD1();
     expect(NOW_MIGRATIONS.map((m) => m.name)).toEqual(["0001_init_now", "0002_add_images"]);
-    expect(NOW_MIGRATIONS[1]!.ownedTables).toEqual([
-      "now_profile",
-      "now_snapshots",
-      "uses_items",
-    ]);
+    expect(NOW_MIGRATIONS[1]!.ownedTables).toEqual(["now_profile", "now_snapshots", "uses_items"]);
 
     // Apply legacy v1 schema without image columns
     raw.exec(NOW_MIGRATIONS[0]!.sql);
@@ -329,10 +321,7 @@ describe("D1 repository: profile, snapshots, and uses CRUD", () => {
     expect(second.archivedSnapshot).toBe(true);
     const snaps = await listNowSnapshots(db);
     expect(snaps).toHaveLength(1);
-    expect(snaps[0]!.images).toEqual([
-      "/api/v1/media/p1.webp",
-      "https://cdn.example.com/p2.jpg",
-    ]);
+    expect(snaps[0]!.images).toEqual(["/api/v1/media/p1.webp", "https://cdn.example.com/p2.jpg"]);
 
     const item = await createUsesItem(db, {
       category: "hardware",
@@ -368,11 +357,7 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       },
       "2026-12-01T00:00:00.000Z",
     );
-    await updateNowProfile(
-      db,
-      { statusText: "Polishing docs" },
-      "2026-12-05T00:00:00.000Z",
-    );
+    await updateNowProfile(db, { statusText: "Polishing docs" }, "2026-12-05T00:00:00.000Z");
     await createUsesItem(db, {
       category: "dev-tools",
       name: "Neovim",
@@ -415,17 +400,21 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(nowPage.match("/now")).toEqual({});
     expect(usesPage.match("/uses")).toEqual({});
 
-    expect(await resolveNowMirrorPaths({ db, locales: ["zh-CN", "en"], defaultLocale: "zh-CN" })).toEqual([
-      "/now",
-      "/en/now",
-    ]);
-    expect(await resolveUsesMirrorPaths({ db, locales: ["zh-CN", "en"], defaultLocale: "zh-CN" })).toEqual([
-      "/uses",
-      "/en/uses",
-    ]);
+    expect(
+      await resolveNowMirrorPaths({ db, locales: ["zh-CN", "en"], defaultLocale: "zh-CN" }),
+    ).toEqual(["/now", "/en/now"]);
+    expect(
+      await resolveUsesMirrorPaths({ db, locales: ["zh-CN", "en"], defaultLocale: "zh-CN" }),
+    ).toEqual(["/uses", "/en/uses"]);
 
     const nowLoaded = await nowPage.load(
-      { path: "/now", url: new URL("https://site.example/now"), db, site: {}, preloadedSite: { locale: "zh-CN" } },
+      {
+        path: "/now",
+        url: new URL("https://site.example/now"),
+        db,
+        site: {},
+        preloadedSite: { locale: "zh-CN" },
+      },
       {},
     );
     const nowHtml = renderNode(
@@ -449,7 +438,13 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(nowHtml).toContain("Building plugin-now");
 
     const usesLoaded = await usesPage.load(
-      { path: "/uses", url: new URL("https://site.example/uses"), db, site: {}, preloadedSite: { locale: "en" } },
+      {
+        path: "/uses",
+        url: new URL("https://site.example/uses"),
+        db,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
       {},
     );
     const usesHtml = renderNode(
@@ -481,7 +476,13 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       images: ["/api/v1/media/featured.webp"],
     });
     const singleLoaded = await nowPage.load(
-      { path: "/now", url: new URL("https://site.example/now"), db, site: {}, preloadedSite: { locale: "en" } },
+      {
+        path: "/now",
+        url: new URL("https://site.example/now"),
+        db,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
       {},
     );
     const singleHtml = renderNode(
@@ -513,7 +514,13 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       ],
     });
     const gridLoaded = await nowPage.load(
-      { path: "/now", url: new URL("https://site.example/now"), db, site: {}, preloadedSite: { locale: "en" } },
+      {
+        path: "/now",
+        url: new URL("https://site.example/now"),
+        db,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
       {},
     );
     const gridHtml = renderNode(
@@ -544,7 +551,13 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       imageUrl: "//evil.example/tracker.png",
     });
     const usesWithImgLoaded = await usesPage.load(
-      { path: "/uses", url: new URL("https://site.example/uses"), db, site: {}, preloadedSite: { locale: "en" } },
+      {
+        path: "/uses",
+        url: new URL("https://site.example/uses"),
+        db,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
       {},
     );
     const usesWithImgHtml = renderNode(
@@ -692,7 +705,11 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
   test("public API and MCP tools work end-to-end", async () => {
     const { db, raw } = createSqliteD1();
     await ensureNowTables(db);
-    await updateNowProfile(db, { emoji: "🌱", statusText: "Growing", noteMarkdown: "Hello **MCP**" });
+    await updateNowProfile(db, {
+      emoji: "🌱",
+      statusText: "Growing",
+      noteMarkdown: "Hello **MCP**",
+    });
     await createUsesItem(db, { category: "software", name: "Raycast", tags: ["launcher"] });
 
     const app = createNowPublicRoutes(() => db);
@@ -756,29 +773,37 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(mountedRoutes).toContain("/v1/now");
 
     const getNowTool = NOW_MCP_TOOLS.find((t) => t.name === "get_now_page")!;
-    const mcpNowRes = await getNowTool.execute({}, {
-      origin: "https://site.example",
-      headers: new Headers(),
-      user: null,
-      authMode: null,
-      sessionId: null,
-      db: db as never,
-      rawDb: db as never,
-      internalFetch: async () => new Response(),
-    });
-    expect((mcpNowRes.data as { profile: { statusText: string } }).profile.statusText).toBe("Growing");
+    const mcpNowRes = await getNowTool.execute(
+      {},
+      {
+        origin: "https://site.example",
+        headers: new Headers(),
+        user: null,
+        authMode: null,
+        sessionId: null,
+        db: db as never,
+        rawDb: db as never,
+        internalFetch: async () => new Response(),
+      },
+    );
+    expect((mcpNowRes.data as { profile: { statusText: string } }).profile.statusText).toBe(
+      "Growing",
+    );
 
     const listUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "list_uses_items")!;
-    const mcpUsesRes = await listUsesTool.execute({ category: "software" }, {
-      origin: "https://site.example",
-      headers: new Headers(),
-      user: null,
-      authMode: null,
-      sessionId: null,
-      db: db as never,
-      rawDb: db as never,
-      internalFetch: async () => new Response(),
-    });
+    const mcpUsesRes = await listUsesTool.execute(
+      { category: "software" },
+      {
+        origin: "https://site.example",
+        headers: new Headers(),
+        user: null,
+        authMode: null,
+        sessionId: null,
+        db: db as never,
+        rawDb: db as never,
+        internalFetch: async () => new Response(),
+      },
+    );
     expect((mcpUsesRes.data as { total: number }).total).toBe(1);
     raw.close();
   });

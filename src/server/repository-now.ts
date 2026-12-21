@@ -140,12 +140,12 @@ export async function updateNowProfile(
 ): Promise<{ profile: NowProfileDTO; archivedSnapshot: boolean }> {
   const existing = await getNowProfile(db);
   const next: Omit<NowProfileDTO, "updatedAt"> = {
-    emoji: patch.emoji !== undefined ? patch.emoji.trim() : existing?.emoji ?? "",
+    emoji: patch.emoji !== undefined ? patch.emoji.trim() : (existing?.emoji ?? ""),
     statusText:
-      patch.statusText !== undefined ? patch.statusText.trim() : existing?.statusText ?? "",
-    location: patch.location !== undefined ? patch.location.trim() : existing?.location ?? "",
+      patch.statusText !== undefined ? patch.statusText.trim() : (existing?.statusText ?? ""),
+    location: patch.location !== undefined ? patch.location.trim() : (existing?.location ?? ""),
     noteMarkdown:
-      patch.noteMarkdown !== undefined ? patch.noteMarkdown : existing?.noteMarkdown ?? "",
+      patch.noteMarkdown !== undefined ? patch.noteMarkdown : (existing?.noteMarkdown ?? ""),
     sections:
       patch.sections !== undefined
         ? patch.sections.slice(0, MAX_NOW_SECTIONS).map((sec) => ({
@@ -155,14 +155,14 @@ export async function updateNowProfile(
               .filter(Boolean)
               .slice(0, MAX_SECTION_ITEMS),
           }))
-        : existing?.sections ?? [],
+        : (existing?.sections ?? []),
     images:
       patch.images !== undefined
         ? patch.images
             .map((src) => src.trim())
             .filter(Boolean)
             .slice(0, MAX_NOW_IMAGES)
-        : existing?.images ?? [],
+        : (existing?.images ?? []),
   };
 
   const nextSectionsJson = JSON.stringify(next.sections);

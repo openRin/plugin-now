@@ -90,11 +90,7 @@ const IMAGE_COLUMN_SPECS = [
   },
 ] as const;
 
-export const NOW_OWNED_TABLES = [
-  "now_profile",
-  "now_snapshots",
-  "uses_items",
-] as const;
+export const NOW_OWNED_TABLES = ["now_profile", "now_snapshots", "uses_items"] as const;
 
 export const NOW_MIGRATIONS: readonly PluginMigration[] = [
   {
@@ -117,9 +113,7 @@ async function ensureMissingColumns(db: RinD1Database): Promise<void> {
   for (const spec of IMAGE_COLUMN_SPECS) {
     let cols = checked.get(spec.table);
     if (!cols) {
-      const info = await db
-        .prepare(`PRAGMA table_info(${spec.table})`)
-        .all<{ name: string }>();
+      const info = await db.prepare(`PRAGMA table_info(${spec.table})`).all<{ name: string }>();
       cols = new Set((info.results ?? []).map((row) => row.name));
       checked.set(spec.table, cols);
     }

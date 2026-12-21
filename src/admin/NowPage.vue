@@ -3,8 +3,8 @@ import { useTopbarPublicLink } from "@openrin/admin-runtime";
 import { RinColumn, RinRow, RinSegmented, type RinSegmentedOption } from "@openrin/ui";
 import { computed, defineAsyncComponent } from "vue";
 import NowStatusTab from "./NowStatusTab.vue";
-import { useNowAdmin } from "./use-now-admin.ts";
 import UsesListTab from "./UsesListTab.vue";
+import { useNowAdmin } from "./use-now-admin.ts";
 
 const UsesItemDialog = defineAsyncComponent(() => import("./UsesItemDialog.vue"));
 
