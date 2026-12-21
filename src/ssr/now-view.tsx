@@ -159,7 +159,12 @@ export function renderNowContent(
             ) : null}
 
             {data.renderedNoteHtml ? (
-              <Surface as="section" variant="bordered" padding="lg" class="rin-now-card rin-now-note">
+              <Surface
+                as="section"
+                variant="bordered"
+                padding="lg"
+                class="rin-now-card rin-now-note"
+              >
                 <div class="rin-now-prose">{raw(data.renderedNoteHtml)}</div>
               </Surface>
             ) : null}
@@ -184,9 +189,7 @@ export function renderNowContent(
                   <Row align="center" justify="between" gap={3} wrap class="rin-now-snapshot-head">
                     <Row align="center" gap={2} class="rin-now-snapshot-title-row">
                       {snap.emoji ? <span aria-hidden="true">{snap.emoji}</span> : null}
-                      <span class="rin-now-snapshot-text">
-                        {snap.statusText || copy.title}
-                      </span>
+                      <span class="rin-now-snapshot-text">{snap.statusText || copy.title}</span>
                     </Row>
                     <time datetime={snap.createdAt} class="rin-now-snapshot-date">
                       {formatDate(snap.createdAt)}

@@ -61,7 +61,7 @@ export const nowAdmin = {
     deleteItemConfirm: "确定从装备清单中删除「{name}」吗？",
     categoryLabel: "分类",
     nameLabel: "名称",
-    namePlaceholder: "MacBook Pro 14\"",
+    namePlaceholder: 'MacBook Pro 14"',
     subtitleLabel: "副标题 / 说明",
     subtitlePlaceholder: "M4 Pro, 24 GB 内存",
     urlLabel: "外部链接（可选）",

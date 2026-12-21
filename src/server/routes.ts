@@ -89,30 +89,26 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     return c.json({ profile, snapshots });
   });
 
-  app.put(
-    "/profile",
-    validateJson(UpdateNowProfileSchema, "now.invalidPayload"),
-    async (c) => {
-      const db = c.get("rawDb") ?? getDb();
-      await ensureNowTables(db);
-      const input = c.req.valid<UpdateNowProfileInput>("json");
-      const patch: Parameters<typeof updateNowProfile>[1] = {};
-      if (input.emoji !== undefined) patch.emoji = input.emoji;
-      if (input.statusText !== undefined) patch.statusText = input.statusText;
-      if (input.location !== undefined) patch.location = input.location;
-      if (input.noteMarkdown !== undefined) patch.noteMarkdown = input.noteMarkdown;
-      if (input.sections !== undefined) patch.sections = input.sections;
-      if (input.images !== undefined) patch.images = normalizeImageUrls(input.images);
-      const result = await updateNowProfile(db, patch);
-      const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
-      setCacheScope(c, NOW_CACHE_SCOPE);
-      return c.json({
-        profile: result.profile,
-        archivedSnapshot: result.archivedSnapshot,
-        snapshots,
-      });
-    },
-  );
+  app.put("/profile", validateJson(UpdateNowProfileSchema, "now.invalidPayload"), async (c) => {
+    const db = c.get("rawDb") ?? getDb();
+    await ensureNowTables(db);
+    const input = c.req.valid<UpdateNowProfileInput>("json");
+    const patch: Parameters<typeof updateNowProfile>[1] = {};
+    if (input.emoji !== undefined) patch.emoji = input.emoji;
+    if (input.statusText !== undefined) patch.statusText = input.statusText;
+    if (input.location !== undefined) patch.location = input.location;
+    if (input.noteMarkdown !== undefined) patch.noteMarkdown = input.noteMarkdown;
+    if (input.sections !== undefined) patch.sections = input.sections;
+    if (input.images !== undefined) patch.images = normalizeImageUrls(input.images);
+    const result = await updateNowProfile(db, patch);
+    const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
+    setCacheScope(c, NOW_CACHE_SCOPE);
+    return c.json({
+      profile: result.profile,
+      archivedSnapshot: result.archivedSnapshot,
+      snapshots,
+    });
+  });
 
   app.delete("/snapshots/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
@@ -138,54 +134,46 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     return c.json(result);
   });
 
-  app.post(
-    "/uses",
-    validateJson(CreateUsesItemSchema, "now.invalidPayload"),
-    async (c) => {
-      const db = c.get("rawDb") ?? getDb();
-      await ensureNowTables(db);
-      const input = c.req.valid<CreateUsesItemInput>("json");
-      const url = normalizeOptionalUrl(input.url);
-      const imageUrl = normalizeOptionalImageUrl(input.imageUrl);
-      const created = await createUsesItem(db, {
-        category: input.category,
-        name: input.name,
-        subtitle: input.subtitle,
-        url,
-        imageUrl,
-        tags: input.tags,
-        sortOrder: input.sortOrder,
-      });
-      setCacheScope(c, NOW_CACHE_SCOPE);
-      return c.json({ item: created }, 201);
-    },
-  );
+  app.post("/uses", validateJson(CreateUsesItemSchema, "now.invalidPayload"), async (c) => {
+    const db = c.get("rawDb") ?? getDb();
+    await ensureNowTables(db);
+    const input = c.req.valid<CreateUsesItemInput>("json");
+    const url = normalizeOptionalUrl(input.url);
+    const imageUrl = normalizeOptionalImageUrl(input.imageUrl);
+    const created = await createUsesItem(db, {
+      category: input.category,
+      name: input.name,
+      subtitle: input.subtitle,
+      url,
+      imageUrl,
+      tags: input.tags,
+      sortOrder: input.sortOrder,
+    });
+    setCacheScope(c, NOW_CACHE_SCOPE);
+    return c.json({ item: created }, 201);
+  });
 
-  app.put(
-    "/uses/:id",
-    validateJson(UpdateUsesItemSchema, "now.invalidPayload"),
-    async (c) => {
-      const db = c.get("rawDb") ?? getDb();
-      await ensureNowTables(db);
-      const id = parsePositiveId(c.req.param("id"));
-      const input = c.req.valid<UpdateUsesItemInput>("json");
-      const patch: Parameters<typeof updateUsesItem>[2] = {};
-      if (input.category !== undefined) patch.category = input.category;
-      if (input.name !== undefined) patch.name = input.name;
-      if (input.subtitle !== undefined) patch.subtitle = input.subtitle;
-      if (input.url !== undefined) patch.url = normalizeOptionalUrl(input.url);
-      if (input.imageUrl !== undefined) patch.imageUrl = normalizeOptionalImageUrl(input.imageUrl);
-      if (input.tags !== undefined) patch.tags = input.tags;
-      if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
+  app.put("/uses/:id", validateJson(UpdateUsesItemSchema, "now.invalidPayload"), async (c) => {
+    const db = c.get("rawDb") ?? getDb();
+    await ensureNowTables(db);
+    const id = parsePositiveId(c.req.param("id"));
+    const input = c.req.valid<UpdateUsesItemInput>("json");
+    const patch: Parameters<typeof updateUsesItem>[2] = {};
+    if (input.category !== undefined) patch.category = input.category;
+    if (input.name !== undefined) patch.name = input.name;
+    if (input.subtitle !== undefined) patch.subtitle = input.subtitle;
+    if (input.url !== undefined) patch.url = normalizeOptionalUrl(input.url);
+    if (input.imageUrl !== undefined) patch.imageUrl = normalizeOptionalImageUrl(input.imageUrl);
+    if (input.tags !== undefined) patch.tags = input.tags;
+    if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
 
-      const updated = await updateUsesItem(db, id, patch);
-      if (!updated) {
-        throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
-      }
-      setCacheScope(c, NOW_CACHE_SCOPE);
-      return c.json({ item: updated });
-    },
-  );
+    const updated = await updateUsesItem(db, id, patch);
+    if (!updated) {
+      throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
+    }
+    setCacheScope(c, NOW_CACHE_SCOPE);
+    return c.json({ item: updated });
+  });
 
   app.delete("/uses/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();

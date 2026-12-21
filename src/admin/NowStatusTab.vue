@@ -1,12 +1,6 @@
 <script setup lang="ts">
 import { useAdminI18n } from "@openrin/admin-runtime";
-import {
-  RinButton,
-  RinColumn,
-  RinInput,
-  RinRow,
-  RinTextarea,
-} from "@openrin/ui";
+import { RinButton, RinColumn, RinInput, RinRow, RinTextarea } from "@openrin/ui";
 import { LayoutGrid, Plus, Trash2 } from "lucide-vue-next";
 import { computed } from "vue";
 import type { NowSnapshotDTO } from "../lib/types.ts";

@@ -1,4 +1,5 @@
 const HTTP_URL_RE = /^https?:\/\//i;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: reject control characters and whitespace in URLs
 const CONTROL_OR_SPACE_RE = /[\s\x00-\x1f\x7f]/;
 const MAX_IMAGE_URL_LENGTH = 500;
 

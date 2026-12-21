@@ -41,9 +41,7 @@ export const nowServerPlugin = defineServerPlugin({
     ctx.onDispose(
       router.route("/v1/admin/now", createNowAdminRoutes(() => dbService.raw) as never),
     );
-    ctx.onDispose(
-      router.route("/v1/now", createNowPublicRoutes(() => dbService.raw) as never),
-    );
+    ctx.onDispose(router.route("/v1/now", createNowPublicRoutes(() => dbService.raw) as never));
   },
 });
 

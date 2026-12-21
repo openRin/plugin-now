@@ -31,7 +31,8 @@ const ERRORS_ZH_TW = {
 const ERRORS_JA = {
   "now.invalidPayload": "リクエストのパラメータが無効です",
   "now.invalidId": "無効なアイテム ID です",
-  "now.invalidUrl": "URL は有効な http(s):// アドレス（画像はサイト内の / パス可）である必要があります",
+  "now.invalidUrl":
+    "URL は有効な http(s):// アドレス（画像はサイト内の / パス可）である必要があります",
   "now.itemNotFound": "アイテムが見つかりません",
   "now.snapshotNotFound": "スナップショットが見つかりません",
 } as const;
