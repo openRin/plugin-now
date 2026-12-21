@@ -808,7 +808,7 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     raw.close();
   });
 
-  test("manifest, cache scope, docs H1, and style guardrails hold", async () => {
+  test("manifest, docs H1, and style guardrails hold", async () => {
     expect(manifest.manifestVersion).toBe(2);
     expect(manifest.id).toBe("now");
     expect("islands" in manifest).toBe(false);
@@ -816,8 +816,6 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(manifest.serverCapabilities.publicReadRoutes).toEqual(["/v1/now"]);
     expect(manifest.serverCapabilities.services).toEqual(["db", "router", "mcp"]);
 
-    const routesSrc = await Bun.file(new URL("../server/routes.ts", import.meta.url)).text();
-    expect(routesSrc).toContain("NOW_CACHE_SCOPE");
     expect(NOW_CACHE_SCOPE).toBe("plugin:now");
 
     const styles = await Bun.file(new URL("../styles.less", import.meta.url)).text();

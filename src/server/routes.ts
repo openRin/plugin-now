@@ -2,7 +2,6 @@ import type { RinD1Database } from "@openrin/contracts";
 import { Router } from "@openrin/contracts/router";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { setCacheScope } from "@openrin/server/cache-scope";
 import { AppError, validateJson } from "@openrin/server/errors";
 import { registerNowServerErrors } from "../i18n/errors.ts";
 import {
@@ -12,7 +11,6 @@ import {
   isUsesCategory,
   MAX_NOW_IMAGES,
   MAX_NOW_SNAPSHOTS,
-  NOW_CACHE_SCOPE,
   type UpdateNowProfileInput,
   UpdateNowProfileSchema,
   type UpdateUsesItemInput,
@@ -102,7 +100,6 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (input.images !== undefined) patch.images = normalizeImageUrls(input.images);
     const result = await updateNowProfile(db, patch);
     const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
-    setCacheScope(c, NOW_CACHE_SCOPE);
     return c.json({
       profile: result.profile,
       archivedSnapshot: result.archivedSnapshot,
@@ -118,7 +115,6 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "now.snapshotNotFound");
     }
-    setCacheScope(c, NOW_CACHE_SCOPE);
     return c.json({ ok: true });
   });
 
@@ -149,7 +145,6 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
       tags: input.tags,
       sortOrder: input.sortOrder,
     });
-    setCacheScope(c, NOW_CACHE_SCOPE);
     return c.json({ item: created }, 201);
   });
 
@@ -171,7 +166,6 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (!updated) {
       throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
     }
-    setCacheScope(c, NOW_CACHE_SCOPE);
     return c.json({ item: updated });
   });
 
@@ -183,7 +177,6 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (!deleted) {
       throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
     }
-    setCacheScope(c, NOW_CACHE_SCOPE);
     return c.json({ ok: true });
   });
 
