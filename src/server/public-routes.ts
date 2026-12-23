@@ -8,7 +8,7 @@ import {
   PUBLIC_SNAPSHOT_LIMIT,
   PUBLIC_USES_PAGE_SIZE,
 } from "../lib/types.ts";
-import { ensureNowTables } from "../migrations.ts";
+import { withNowSchema } from "../migrations.ts";
 import { getNowProfile, listNowSnapshots, listUsesItems } from "./repository.ts";
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -22,11 +22,9 @@ export function createNowPublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
-    const [profile, snapshots] = await Promise.all([
-      getNowProfile(db),
-      listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT),
-    ]);
+    const [profile, snapshots] = await withNowSchema(db, () =>
+      Promise.all([getNowProfile(db), listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT)]),
+    );
     const renderedNoteHtml = profile?.noteMarkdown
       ? await renderSafeNowMarkdown(profile.noteMarkdown)
       : "";
@@ -36,13 +34,12 @@ export function createNowPublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/uses", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const page = parsePositiveInt(c.req.query("page"), 1);
     const requestedSize = parsePositiveInt(c.req.query("pageSize"), PUBLIC_USES_PAGE_SIZE);
     const pageSize = Math.min(MAX_PUBLIC_USES_PAGE_SIZE, requestedSize);
     const rawCat = c.req.query("category") ?? "";
     const category = rawCat && isUsesCategory(rawCat) ? rawCat : "";
-    const result = await listUsesItems(db, { page, pageSize, category });
+    const result = await withNowSchema(db, () => listUsesItems(db, { page, pageSize, category }));
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
     return c.json(result);
   });

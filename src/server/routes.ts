@@ -17,7 +17,7 @@ import {
   UpdateUsesItemSchema,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
-import { ensureNowTables } from "../migrations.ts";
+import { ensureNowTables, withNowSchema } from "../migrations.ts";
 import {
   createUsesItem,
   deleteNowSnapshot,
@@ -79,11 +79,9 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
 
   app.get("/profile", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
-    const [profile, snapshots] = await Promise.all([
-      getNowProfile(db),
-      listNowSnapshots(db, MAX_NOW_SNAPSHOTS),
-    ]);
+    const [profile, snapshots] = await withNowSchema(db, () =>
+      Promise.all([getNowProfile(db), listNowSnapshots(db, MAX_NOW_SNAPSHOTS)]),
+    );
     return c.json({ profile, snapshots });
   });
 
@@ -120,13 +118,14 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
 
   app.get("/uses", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const page = Number(c.req.query("page") ?? "1") || 1;
     const pageSize = Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
     const rawCat = c.req.query("category") ?? "";
     const category = rawCat && isUsesCategory(rawCat) ? rawCat : "";
     const query = c.req.query("q") ?? "";
-    const result = await listUsesItems(db, { page, pageSize, category, query });
+    const result = await withNowSchema(db, () =>
+      listUsesItems(db, { page, pageSize, category, query }),
+    );
     return c.json(result);
   });
 

@@ -7,7 +7,7 @@ import {
 } from "@openrin/server/mcp-helpers";
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { isUsesCategory, PUBLIC_SNAPSHOT_LIMIT, USES_CATEGORIES } from "../lib/types.ts";
-import { ensureNowTables } from "../migrations.ts";
+import { withNowSchema } from "../migrations.ts";
 import { getNowProfile, listNowSnapshots, listUsesItems } from "./repository.ts";
 
 export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
@@ -23,11 +23,9 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(_args, ctx) {
       const db = ctx.rawDb;
       if (db) {
-        await ensureNowTables(db);
-        const [profile, snapshots] = await Promise.all([
-          getNowProfile(db),
-          listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT),
-        ]);
+        const [profile, snapshots] = await withNowSchema(db, () =>
+          Promise.all([getNowProfile(db), listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT)]),
+        );
         const renderedNoteHtml = profile?.noteMarkdown
           ? await renderSafeNowMarkdown(profile.noteMarkdown)
           : "";
@@ -109,8 +107,9 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
 
       const db = ctx.rawDb;
       if (db) {
-        await ensureNowTables(db);
-        const result = await listUsesItems(db, { page, pageSize, category });
+        const result = await withNowSchema(db, () =>
+          listUsesItems(db, { page, pageSize, category }),
+        );
         return { data: result };
       }
       const res = await ctx.internalFetch(

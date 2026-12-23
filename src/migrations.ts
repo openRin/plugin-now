@@ -147,4 +147,19 @@ export async function ensureNowTables(db: RinD1Database): Promise<void> {
   return task;
 }
 
+export function isMissingNowSchemaError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? "");
+  return /no such (?:table|column)/i.test(msg);
+}
+
+export async function withNowSchema<T>(db: RinD1Database, fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingNowSchemaError(err)) throw err;
+    await ensureNowTables(db);
+    return fn();
+  }
+}
+
 export default NOW_MIGRATIONS;
