@@ -7,7 +7,7 @@ import manifest from "../../rin.plugin.json" with { type: "json" };
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { MAX_NOW_SNAPSHOTS, NOW_CACHE_SCOPE, NOW_PLUGIN_ID } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
-import { ensureNowTables, NOW_MIGRATIONS } from "../migrations.ts";
+import { ensureNowTables, NOW_MIGRATIONS, withNowSchema } from "../migrations.ts";
 import { NOW_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createNowPublicRoutes } from "../server/public-routes.ts";
 import {
@@ -30,25 +30,40 @@ import {
   resolveUsesMirrorPaths,
 } from "../ssr.tsx";
 
-function createSqliteD1(): { db: RinD1Database; raw: Database } {
-  const raw = new Database(":memory:");
+function wrapSqliteD1(
+  raw: Database,
+  options: {
+    onSql?: (sql: string) => void;
+    rejectDdlAndPragma?: boolean;
+  } = {},
+): RinD1Database {
+  const isDdlOrPragmaOrWrite = (sql: string) =>
+    /^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql);
 
   const makeStmt = (sql: string, params: unknown[] = []): RinD1PreparedStatement => {
+    const guardExecution = () => {
+      if (options.rejectDdlAndPragma && isDdlOrPragmaOrWrite(sql)) {
+        throw new Error("D1_ERROR: daily row write limit exceeded");
+      }
+    };
     const stmt = {
       bind(...nextParams: unknown[]) {
         return makeStmt(sql, nextParams);
       },
       async first<T = Record<string, unknown>>() {
+        guardExecution();
         const prepared = raw.query(sql);
         const row = prepared.get(...(params as never[])) as T | null | undefined;
         return row ?? null;
       },
       async all<T = Record<string, unknown>>() {
+        guardExecution();
         const prepared = raw.query(sql);
         const results = prepared.all(...(params as never[])) as T[];
         return { results, success: true, meta: {} };
       },
       async run() {
+        guardExecution();
         const prepared = raw.query(sql);
         const isReturning = /\bRETURNING\b/i.test(sql);
         if (isReturning) {
@@ -62,8 +77,11 @@ function createSqliteD1(): { db: RinD1Database; raw: Database } {
     return stmt as unknown as RinD1PreparedStatement;
   };
 
-  const db = {
-    prepare: (sql: string) => makeStmt(sql),
+  return {
+    prepare: (sql: string) => {
+      options.onSql?.(sql);
+      return makeStmt(sql);
+    },
     async batch(statements: RinD1PreparedStatement[]) {
       const results = [];
       for (const s of statements) {
@@ -72,12 +90,19 @@ function createSqliteD1(): { db: RinD1Database; raw: Database } {
       return results;
     },
     async exec(sql: string) {
+      if (options.rejectDdlAndPragma && isDdlOrPragmaOrWrite(sql)) {
+        throw new Error("D1_ERROR: daily row write limit exceeded");
+      }
+      options.onSql?.(sql);
       raw.exec(sql);
       return { count: 1, duration: 0 };
     },
   } as unknown as RinD1Database;
+}
 
-  return { db, raw };
+function createSqliteD1(): { db: RinD1Database; raw: Database } {
+  const raw = new Database(":memory:");
+  return { db: wrapSqliteD1(raw), raw };
 }
 
 describe("URL guard & Markdown sanitization", () => {
@@ -842,6 +867,272 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     for (const doc of [zhDoc, enDoc]) {
       expect(doc).not.toMatch(/\b1\.0\.1-(?:alpha\d*|dev\.[0-9a-zA-Z.]+)/);
       expect(doc).not.toMatch(/\bpeace\b/i);
+    }
+  });
+
+  test("cold-isolate read paths execute 0 CREATE/PRAGMA queries when schema exists", async () => {
+    const { db, raw } = createSqliteD1();
+    await ensureNowTables(db);
+    await updateNowProfile(
+      db,
+      {
+        emoji: "☕",
+        statusText: "Warm schema",
+        location: "Tokyo",
+        noteMarkdown: "Zero DDL on read paths",
+      },
+      "2026-12-20T00:00:00.000Z",
+    );
+    await updateNowProfile(db, { statusText: "Latest status" }, "2026-12-21T00:00:00.000Z");
+    await createUsesItem(db, {
+      category: "hardware",
+      name: "HHKB",
+      subtitle: "Keyboard",
+    });
+
+    // Simulate a brand-new cold isolate wrapper not present in ensuredDbs
+    const ddlOrPragmaSqls: string[] = [];
+    const coldReadOnlyDb = wrapSqliteD1(raw, {
+      onSql: (sql) => {
+        if (/^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) {
+          ddlOrPragmaSqls.push(sql);
+        }
+      },
+      rejectDdlAndPragma: true,
+    });
+
+    // 1. Public routes: GET / and GET /uses
+    const publicApp = createNowPublicRoutes(() => coldReadOnlyDb);
+    const pubNowRes = await publicApp.fetch(new Request("https://site.example/"));
+    expect(pubNowRes.status).toBe(200);
+    const pubNowJson = (await pubNowRes.json()) as {
+      profile: { statusText: string } | null;
+      snapshots: unknown[];
+    };
+    expect(pubNowJson.profile?.statusText).toBe("Latest status");
+    expect(pubNowJson.snapshots).toHaveLength(1);
+
+    const pubUsesRes = await publicApp.fetch(new Request("https://site.example/uses"));
+    expect(pubUsesRes.status).toBe(200);
+    const pubUsesJson = (await pubUsesRes.json()) as {
+      total: number;
+      items: Array<{ name: string }>;
+    };
+    expect(pubUsesJson.total).toBe(1);
+    expect(pubUsesJson.items[0]?.name).toBe("HHKB");
+
+    // 2. Admin routes: GET /profile and GET /uses
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = createNowAdminRoutes(() => coldReadOnlyDb);
+    const adminRouter = new Router();
+    adminRouter.use("*", async (c, next) => {
+      c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+      await next();
+    });
+    adminRouter.route("/api/v1/admin/now", adminApp as never);
+
+    const adminProfileRes = await adminRouter.fetch(
+      new Request("https://site.example/api/v1/admin/now/profile"),
+    );
+    expect(adminProfileRes.status).toBe(200);
+    const adminProfileJson = (await adminProfileRes.json()) as {
+      profile: { statusText: string } | null;
+      snapshots: unknown[];
+    };
+    expect(adminProfileJson.profile?.statusText).toBe("Latest status");
+
+    const adminUsesRes = await adminRouter.fetch(
+      new Request("https://site.example/api/v1/admin/now/uses"),
+    );
+    expect(adminUsesRes.status).toBe(200);
+    const adminUsesJson = (await adminUsesRes.json()) as { total: number };
+    expect(adminUsesJson.total).toBe(1);
+
+    // 3. SSR loaders: /now and /uses
+    const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
+    nowSsrPlugin.apply(
+      {
+        require: () => ({
+          addPage: (def: SsrPageDefinition<unknown>) => {
+            pages.set(def.id, def as MirrorableSsrPageDefinition<unknown>);
+            return () => {};
+          },
+          addNavItem: () => () => {},
+        }),
+        onDispose: () => {},
+      } as never,
+      {},
+    );
+    const nowLoaded = await pages.get("now")!.load(
+      {
+        path: "/now",
+        url: new URL("https://site.example/now"),
+        db: coldReadOnlyDb,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
+      {},
+    );
+    expect(
+      (nowLoaded!.data as { profile: { statusText: string } | null }).profile?.statusText,
+    ).toBe("Latest status");
+
+    const usesLoaded = await pages.get("uses")!.load(
+      {
+        path: "/uses",
+        url: new URL("https://site.example/uses"),
+        db: coldReadOnlyDb,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
+      {},
+    );
+    expect((usesLoaded!.data as { items: Array<{ name: string }> }).items[0]?.name).toBe("HHKB");
+
+    // 4. MCP read tools: get_now_page and list_uses_items
+    const mcpCtx = {
+      origin: "https://site.example",
+      headers: new Headers(),
+      user: null,
+      authMode: null,
+      sessionId: null,
+      db: coldReadOnlyDb as never,
+      rawDb: coldReadOnlyDb as never,
+      internalFetch: async () => new Response(),
+    };
+    const getNowTool = NOW_MCP_TOOLS.find((t) => t.name === "get_now_page")!;
+    const mcpNowRes = await getNowTool.execute({}, mcpCtx as never);
+    expect((mcpNowRes.data as { profile: { statusText: string } }).profile.statusText).toBe(
+      "Latest status",
+    );
+
+    const listUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "list_uses_items")!;
+    const mcpUsesRes = await listUsesTool.execute({}, mcpCtx as never);
+    expect((mcpUsesRes.data as { total: number }).total).toBe(1);
+
+    expect(ddlOrPragmaSqls).toEqual([]);
+    raw.close();
+  });
+
+  test("withNowSchema and read paths auto-initialize missing tables and rethrow non-schema errors", async () => {
+    // Non-schema errors are rethrown without running DDL
+    const nonSchemaDb = createSqliteD1();
+    const observedSqls: string[] = [];
+    const trackedDb = wrapSqliteD1(nonSchemaDb.raw, {
+      onSql: (sql) => observedSqls.push(sql),
+    });
+    await expect(
+      withNowSchema(trackedDb, async () => {
+        throw new Error("D1_ERROR: daily row write limit exceeded");
+      }),
+    ).rejects.toThrow("daily row write limit exceeded");
+    expect(observedSqls).toEqual([]);
+    nonSchemaDb.raw.close();
+
+    // Public routes auto-initialize missing tables
+    {
+      const { db, raw } = createSqliteD1();
+      const publicApp = createNowPublicRoutes(() => db);
+      const nowRes = await publicApp.fetch(new Request("https://site.example/"));
+      expect(nowRes.status).toBe(200);
+      expect(await nowRes.json()).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+      const usesRes = await publicApp.fetch(new Request("https://site.example/uses"));
+      expect(usesRes.status).toBe(200);
+      expect(((await usesRes.json()) as { total: number }).total).toBe(0);
+      raw.close();
+    }
+
+    // Admin read routes auto-initialize missing tables
+    {
+      const { db, raw } = createSqliteD1();
+      const { Router } = await import("@openrin/contracts/router");
+      const adminApp = createNowAdminRoutes(() => db);
+      const adminRouter = new Router();
+      adminRouter.use("*", async (c, next) => {
+        c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+        await next();
+      });
+      adminRouter.route("/api/v1/admin/now", adminApp as never);
+
+      const profileRes = await adminRouter.fetch(
+        new Request("https://site.example/api/v1/admin/now/profile"),
+      );
+      expect(profileRes.status).toBe(200);
+      expect(await profileRes.json()).toEqual({ profile: null, snapshots: [] });
+
+      const usesRes = await adminRouter.fetch(
+        new Request("https://site.example/api/v1/admin/now/uses"),
+      );
+      expect(usesRes.status).toBe(200);
+      expect(((await usesRes.json()) as { total: number }).total).toBe(0);
+      raw.close();
+    }
+
+    // SSR loaders auto-initialize missing tables
+    {
+      const { db, raw } = createSqliteD1();
+      const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
+      nowSsrPlugin.apply(
+        {
+          require: () => ({
+            addPage: (def: SsrPageDefinition<unknown>) => {
+              pages.set(def.id, def as MirrorableSsrPageDefinition<unknown>);
+              return () => {};
+            },
+            addNavItem: () => () => {},
+          }),
+          onDispose: () => {},
+        } as never,
+        {},
+      );
+      const nowLoaded = await pages.get("now")!.load(
+        {
+          path: "/now",
+          url: new URL("https://site.example/now"),
+          db,
+          site: {},
+          preloadedSite: { locale: "en" },
+        },
+        {},
+      );
+      expect(nowLoaded?.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+      const usesLoaded = await pages.get("uses")!.load(
+        {
+          path: "/uses",
+          url: new URL("https://site.example/uses"),
+          db,
+          site: {},
+          preloadedSite: { locale: "en" },
+        },
+        {},
+      );
+      expect(usesLoaded?.data).toEqual({ items: [] });
+      raw.close();
+    }
+
+    // MCP read tools auto-initialize missing tables
+    {
+      const { db, raw } = createSqliteD1();
+      const mcpCtx = {
+        origin: "https://site.example",
+        headers: new Headers(),
+        user: null,
+        authMode: null,
+        sessionId: null,
+        db: db as never,
+        rawDb: db as never,
+        internalFetch: async () => new Response(),
+      };
+      const getNowTool = NOW_MCP_TOOLS.find((t) => t.name === "get_now_page")!;
+      const nowRes = await getNowTool.execute({}, mcpCtx as never);
+      expect(nowRes.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+      const listUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "list_uses_items")!;
+      const usesRes = await listUsesTool.execute({}, mcpCtx as never);
+      expect((usesRes.data as { total: number }).total).toBe(0);
+      raw.close();
     }
   });
 });
