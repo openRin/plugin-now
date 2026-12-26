@@ -851,6 +851,10 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
 
     expect(NOW_CACHE_SCOPE).toBe("plugin:now");
 
+    const routesSrc = await Bun.file(new URL("../server/routes.ts", import.meta.url)).text();
+    expect(routesSrc).toContain("@openrin/server/d1-session");
+    expect(routesSrc).not.toContain("@openrin/server/cache-scope");
+
     const styles = await Bun.file(new URL("../styles.less", import.meta.url)).text();
     expect(styles).not.toMatch(/border-left|border-inline-start/i);
     expect(styles).not.toContain('@import "@openrin/ui/styles/');

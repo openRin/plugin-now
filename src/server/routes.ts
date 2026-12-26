@@ -3,7 +3,7 @@ import { Router, type RouterContext } from "@openrin/contracts/router";
 import { translateServerError } from "@openrin/i18n/errors";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { skipD1Bookmark } from "@openrin/server/cache-scope";
+import { skipD1Bookmark } from "@openrin/server/d1-session";
 import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
 import { registerNowServerErrors } from "../i18n/errors.ts";
 import {
