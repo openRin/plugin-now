@@ -72,6 +72,11 @@
     border-color: var(--rin-accent);
     color: var(--rin-accent);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
 }
 
 .rin-now-photo-single {
@@ -272,6 +277,11 @@
   &::-webkit-details-marker {
     display: none;
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: -2px;
+  }
 }
 
 .rin-now-snapshots-heading {
@@ -382,6 +392,11 @@
     border-color: var(--rin-accent);
     color: var(--rin-text);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
 }
 
 .rin-uses-section {
@@ -448,6 +463,11 @@
   &:hover {
     color: var(--rin-accent);
   }
+
+  &:focus-visible {
+    outline: 2px solid var(--rin-accent);
+    outline-offset: 2px;
+  }
 }
 
 .rin-uses-card-title {
@@ -468,4 +488,12 @@
   font-size: 0.8125rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rin-now-nav-pill,
+  .rin-now-snapshots-chevron,
+  .rin-uses-card {
+    transition: none;
+  }
 }

@@ -147,9 +147,64 @@ export async function ensureNowTables(db: RinD1Database): Promise<void> {
   return task;
 }
 
+const MISSING_SCHEMA_RE = /no such (?:table|column)/i;
+const MISSING_SITE_SETTINGS_RE = /no such table:\s*(?:main\.)?site_settings\b/i;
+const D1_QUOTA_ERROR_RE =
+  /\bD1_ERROR\b.*(?:daily row (?:write|read) limit|exceeded.*(?:quota|limit)|storage limit|free tier)/i;
+const D1_READONLY_ERROR_RE =
+  /attempt to write a readonly database|SQLITE_READONLY|database is read-only|cannot write/i;
+const MAX_ERROR_CAUSE_DEPTH = 5;
+
+const CACHE_EPOCH_SETTING_KEY = "cache.epoch";
+const BUMP_CACHE_EPOCH_SQL =
+  "INSERT INTO site_settings (key, value_json, is_public, updated_at) VALUES (?, '2', 1, ?) " +
+  "ON CONFLICT(key) DO UPDATE SET value_json = CAST(COALESCE(CAST(site_settings.value_json AS INTEGER), 1) + 1 AS TEXT), is_public = 1, updated_at = excluded.updated_at";
+
+function matchesErrorChain(err: unknown, re: RegExp, maxDepth = MAX_ERROR_CAUSE_DEPTH): boolean {
+  let cur: unknown = err;
+  const seen = new Set<unknown>();
+  for (let depth = 0; depth <= maxDepth && cur != null; depth += 1) {
+    if (seen.has(cur)) break;
+    seen.add(cur);
+    const msg = cur instanceof Error ? cur.message : String(cur);
+    if (re.test(msg)) return true;
+    cur =
+      typeof cur === "object" && "cause" in cur ? (cur as { cause?: unknown }).cause : undefined;
+  }
+  return false;
+}
+
 export function isMissingNowSchemaError(err: unknown): boolean {
-  const msg = err instanceof Error ? err.message : String(err ?? "");
-  return /no such (?:table|column)/i.test(msg);
+  return matchesErrorChain(err, MISSING_SCHEMA_RE);
+}
+
+export function isD1ReadOnlyOrQuotaError(err: unknown): boolean {
+  return matchesErrorChain(err, D1_QUOTA_ERROR_RE) || matchesErrorChain(err, D1_READONLY_ERROR_RE);
+}
+
+export async function readWithNowSchemaFallback<T>(
+  fn: () => Promise<T>,
+  fallback: () => T,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (!isMissingNowSchemaError(err)) throw err;
+    return fallback();
+  }
+}
+
+export async function bumpNowCacheEpoch(
+  db: RinD1Database,
+  nowIso = new Date().toISOString(),
+): Promise<void> {
+  try {
+    await db.prepare(BUMP_CACHE_EPOCH_SQL).bind(CACHE_EPOCH_SETTING_KEY, nowIso).run();
+  } catch (err) {
+    // Allow standalone plugin DBs without host site_settings table; rethrow quota/other errors.
+    if (matchesErrorChain(err, MISSING_SITE_SETTINGS_RE)) return;
+    throw err;
+  }
 }
 
 export async function withNowSchema<T>(db: RinD1Database, fn: () => Promise<T>): Promise<T> {

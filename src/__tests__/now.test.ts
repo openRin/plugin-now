@@ -7,7 +7,14 @@ import manifest from "../../rin.plugin.json" with { type: "json" };
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { MAX_NOW_SNAPSHOTS, NOW_CACHE_SCOPE, NOW_PLUGIN_ID } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
-import { ensureNowTables, NOW_MIGRATIONS, withNowSchema } from "../migrations.ts";
+import {
+  bumpNowCacheEpoch,
+  ensureNowTables,
+  isD1ReadOnlyOrQuotaError,
+  isMissingNowSchemaError,
+  NOW_MIGRATIONS,
+  withNowSchema,
+} from "../migrations.ts";
 import { NOW_MCP_TOOLS } from "../server/mcp-tools.ts";
 import { createNowPublicRoutes } from "../server/public-routes.ts";
 import {
@@ -836,6 +843,7 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
   test("manifest, docs H1, and style guardrails hold", async () => {
     expect(manifest.manifestVersion).toBe(2);
     expect(manifest.id).toBe("now");
+    expect(manifest.affectsPublicSite).toBe(true);
     expect("islands" in manifest).toBe(false);
     expect(manifest.serverCapabilities.routes).toEqual(["/v1/admin/now", "/v1/now"]);
     expect(manifest.serverCapabilities.publicReadRoutes).toEqual(["/v1/now"]);
@@ -846,6 +854,8 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     const styles = await Bun.file(new URL("../styles.less", import.meta.url)).text();
     expect(styles).not.toMatch(/border-left|border-inline-start/i);
     expect(styles).not.toContain('@import "@openrin/ui/styles/');
+    expect(styles).toContain("&:focus-visible");
+    expect(styles).toContain("@media (prefers-reduced-motion: reduce)");
 
     for (const vueName of [
       "NowPage.vue",
@@ -1014,7 +1024,127 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     raw.close();
   });
 
-  test("withNowSchema and read paths auto-initialize missing tables and rethrow non-schema errors", async () => {
+  test("error helpers walk err.cause chains up to depth 5 and handle cycles", () => {
+    const wrap = (err: unknown, depth: number): Error => {
+      let cur = new Error("outer", { cause: err });
+      for (let i = 1; i < depth; i += 1) {
+        cur = new Error(`layer-${i}`, { cause: cur });
+      }
+      return cur;
+    };
+
+    expect(isMissingNowSchemaError(new Error("no such table: now_profile"))).toBe(true);
+    expect(isMissingNowSchemaError(wrap(new Error("no such column: images_json"), 5))).toBe(true);
+    expect(isMissingNowSchemaError(wrap(new Error("no such table: now_profile"), 6))).toBe(false);
+    expect(isMissingNowSchemaError(new Error("syntax error"))).toBe(false);
+
+    expect(isD1ReadOnlyOrQuotaError(new Error("D1_ERROR: daily row write limit exceeded"))).toBe(
+      true,
+    );
+    expect(isD1ReadOnlyOrQuotaError(wrap(new Error("SQLITE_READONLY"), 5))).toBe(true);
+    expect(
+      isD1ReadOnlyOrQuotaError(wrap(new Error("attempt to write a readonly database"), 6)),
+    ).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(new Error("constraint failed"))).toBe(false);
+
+    // Circular cause chain must terminate safely
+    const cyclicA: { message: string; cause?: unknown } = { message: "loop-a" };
+    const cyclicB: { message: string; cause?: unknown } = { message: "loop-b", cause: cyclicA };
+    cyclicA.cause = cyclicB;
+    expect(isMissingNowSchemaError(cyclicA)).toBe(false);
+    expect(isD1ReadOnlyOrQuotaError(cyclicA)).toBe(false);
+  });
+
+  test("cold read-only D1 without schema returns empty DTOs with 0 DDL/PRAGMA on GET and SSR paths", async () => {
+    const raw = new Database(":memory:");
+    const ddlOrPragmaSqls: string[] = [];
+    const coldEmptyReadOnlyDb = wrapSqliteD1(raw, {
+      onSql: (sql) => {
+        if (/^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) {
+          ddlOrPragmaSqls.push(sql);
+        }
+      },
+      rejectDdlAndPragma: true,
+    });
+
+    // Public GET routes
+    const publicApp = createNowPublicRoutes(() => coldEmptyReadOnlyDb);
+    const pubNowRes = await publicApp.fetch(new Request("https://site.example/"));
+    expect(pubNowRes.status).toBe(200);
+    expect(await pubNowRes.json()).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+    const pubUsesRes = await publicApp.fetch(
+      new Request("https://site.example/uses?page=2&pageSize=10"),
+    );
+    expect(pubUsesRes.status).toBe(200);
+    expect(await pubUsesRes.json()).toEqual({ items: [], total: 0, page: 2, pageSize: 10 });
+
+    // Admin GET routes
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = createNowAdminRoutes(() => coldEmptyReadOnlyDb);
+    const adminRouter = new Router();
+    adminRouter.use("*", async (c, next) => {
+      c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+      await next();
+    });
+    adminRouter.route("/api/v1/admin/now", adminApp as never);
+
+    const adminProfileRes = await adminRouter.fetch(
+      new Request("https://site.example/api/v1/admin/now/profile"),
+    );
+    expect(adminProfileRes.status).toBe(200);
+    expect(await adminProfileRes.json()).toEqual({ profile: null, snapshots: [] });
+
+    const adminUsesRes = await adminRouter.fetch(
+      new Request("https://site.example/api/v1/admin/now/uses?page=3&pageSize=15"),
+    );
+    expect(adminUsesRes.status).toBe(200);
+    expect(await adminUsesRes.json()).toEqual({ items: [], total: 0, page: 3, pageSize: 15 });
+
+    // SSR loaders
+    const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
+    nowSsrPlugin.apply(
+      {
+        require: () => ({
+          addPage: (def: SsrPageDefinition<unknown>) => {
+            pages.set(def.id, def as MirrorableSsrPageDefinition<unknown>);
+            return () => {};
+          },
+          addNavItem: () => () => {},
+        }),
+        onDispose: () => {},
+      } as never,
+      {},
+    );
+    const nowLoaded = await pages.get("now")!.load(
+      {
+        path: "/now",
+        url: new URL("https://site.example/now"),
+        db: coldEmptyReadOnlyDb,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
+      {},
+    );
+    expect(nowLoaded?.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+    const usesLoaded = await pages.get("uses")!.load(
+      {
+        path: "/uses",
+        url: new URL("https://site.example/uses"),
+        db: coldEmptyReadOnlyDb,
+        site: {},
+        preloadedSite: { locale: "en" },
+      },
+      {},
+    );
+    expect(usesLoaded?.data).toEqual({ items: [] });
+
+    expect(ddlOrPragmaSqls).toEqual([]);
+    raw.close();
+  });
+
+  test("withNowSchema and MCP read tools auto-initialize missing tables and rethrow non-schema errors", async () => {
     // Non-schema errors are rethrown without running DDL
     const nonSchemaDb = createSqliteD1();
     const observedSqls: string[] = [];
@@ -1029,90 +1159,38 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(observedSqls).toEqual([]);
     nonSchemaDb.raw.close();
 
-    // Public routes auto-initialize missing tables
-    {
-      const { db, raw } = createSqliteD1();
-      const publicApp = createNowPublicRoutes(() => db);
-      const nowRes = await publicApp.fetch(new Request("https://site.example/"));
-      expect(nowRes.status).toBe(200);
-      expect(await nowRes.json()).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
-
-      const usesRes = await publicApp.fetch(new Request("https://site.example/uses"));
-      expect(usesRes.status).toBe(200);
-      expect(((await usesRes.json()) as { total: number }).total).toBe(0);
-      raw.close();
-    }
-
-    // Admin read routes auto-initialize missing tables
-    {
-      const { db, raw } = createSqliteD1();
-      const { Router } = await import("@openrin/contracts/router");
-      const adminApp = createNowAdminRoutes(() => db);
-      const adminRouter = new Router();
-      adminRouter.use("*", async (c, next) => {
-        c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
-        await next();
-      });
-      adminRouter.route("/api/v1/admin/now", adminApp as never);
-
-      const profileRes = await adminRouter.fetch(
-        new Request("https://site.example/api/v1/admin/now/profile"),
-      );
-      expect(profileRes.status).toBe(200);
-      expect(await profileRes.json()).toEqual({ profile: null, snapshots: [] });
-
-      const usesRes = await adminRouter.fetch(
-        new Request("https://site.example/api/v1/admin/now/uses"),
-      );
-      expect(usesRes.status).toBe(200);
-      expect(((await usesRes.json()) as { total: number }).total).toBe(0);
-      raw.close();
-    }
-
-    // SSR loaders auto-initialize missing tables
-    {
-      const { db, raw } = createSqliteD1();
-      const pages = new Map<string, MirrorableSsrPageDefinition<unknown>>();
-      nowSsrPlugin.apply(
-        {
-          require: () => ({
-            addPage: (def: SsrPageDefinition<unknown>) => {
-              pages.set(def.id, def as MirrorableSsrPageDefinition<unknown>);
-              return () => {};
-            },
-            addNavItem: () => () => {},
-          }),
-          onDispose: () => {},
-        } as never,
-        {},
-      );
-      const nowLoaded = await pages.get("now")!.load(
-        {
-          path: "/now",
-          url: new URL("https://site.example/now"),
-          db,
-          site: {},
-          preloadedSite: { locale: "en" },
+    // Non-schema errors are rethrown on GET / SSR read paths without falling back
+    const failingReadDb = {
+      prepare: () => ({
+        bind() {
+          return this;
         },
-        {},
-      );
-      expect(nowLoaded?.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
-
-      const usesLoaded = await pages.get("uses")!.load(
-        {
-          path: "/uses",
-          url: new URL("https://site.example/uses"),
-          db,
-          site: {},
-          preloadedSite: { locale: "en" },
+        first: async () => {
+          throw new Error("D1_ERROR: network timeout");
         },
-        {},
-      );
-      expect(usesLoaded?.data).toEqual({ items: [] });
-      raw.close();
-    }
+        all: async () => {
+          throw new Error("D1_ERROR: network timeout");
+        },
+        run: async () => {
+          throw new Error("D1_ERROR: network timeout");
+        },
+      }),
+      batch: async () => {
+        throw new Error("D1_ERROR: network timeout");
+      },
+    } as unknown as RinD1Database;
+    let capturedErr: unknown;
+    const failingPublicApp = createNowPublicRoutes(() => failingReadDb);
+    failingPublicApp.onError((err, c) => {
+      capturedErr = err;
+      return c.json({ error: err.message }, 500);
+    });
+    const failingRes = await failingPublicApp.fetch(new Request("https://site.example/"));
+    expect(failingRes.status).toBe(500);
+    expect(capturedErr).toBeInstanceOf(Error);
+    expect((capturedErr as Error).message).toContain("network timeout");
 
-    // MCP read tools auto-initialize missing tables
+    // MCP read tools auto-initialize missing tables via withNowSchema
     {
       const { db, raw } = createSqliteD1();
       const mcpCtx = {
@@ -1134,5 +1212,198 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
       expect((usesRes.data as { total: number }).total).toBe(0);
       raw.close();
     }
+  });
+
+  test("admin mutations bump cache.epoch in site_settings only when persisted data changes", async () => {
+    const { db, raw } = createSqliteD1();
+    raw.exec(
+      `CREATE TABLE site_settings (
+        key TEXT PRIMARY KEY,
+        value_json TEXT NOT NULL,
+        is_public INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+    );
+    await ensureNowTables(db);
+
+    const readEpoch = (): number | null => {
+      const row = raw
+        .query("SELECT value_json FROM site_settings WHERE key = 'cache.epoch' LIMIT 1")
+        .get() as { value_json: string } | null;
+      return row ? Number.parseInt(row.value_json, 10) : null;
+    };
+
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = createNowAdminRoutes(() => db);
+    const router = new Router();
+    router.onError((err, c) => {
+      const status = (err as { status?: number }).status ?? 500;
+      return c.json({ error: err.message }, status as 400);
+    });
+    router.use("*", async (c, next) => {
+      c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+      await next();
+    });
+    router.route("/api/v1/admin/now", adminApp as never);
+
+    const req = (path: string, method: string, body?: unknown) =>
+      router.fetch(
+        new Request(`https://site.example${path}`, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: body !== undefined ? JSON.stringify(body) : undefined,
+        }),
+      );
+
+    expect(readEpoch()).toBeNull();
+
+    // Empty initial PUT /profile should not bump epoch
+    const emptySave = await req("/api/v1/admin/now/profile", "PUT", {});
+    expect(emptySave.status).toBe(200);
+    expect(readEpoch()).toBeNull();
+
+    // First meaningful save bumps epoch -> 2
+    const p1 = await req("/api/v1/admin/now/profile", "PUT", { statusText: "First status" });
+    expect(p1.status).toBe(200);
+    expect(readEpoch()).toBe(2);
+
+    // Identical no-op save does not bump epoch
+    const pSame = await req("/api/v1/admin/now/profile", "PUT", { statusText: "First status" });
+    expect(pSame.status).toBe(200);
+    expect(readEpoch()).toBe(2);
+
+    // Changing profile archives snapshot and bumps epoch -> 3
+    const p2 = await req("/api/v1/admin/now/profile", "PUT", { statusText: "Second status" });
+    expect(p2.status).toBe(200);
+    const p2Json = (await p2.json()) as { snapshots: Array<{ id: number }> };
+    expect(readEpoch()).toBe(3);
+
+    // Deleting missing snapshot returns 404 and does not bump epoch
+    const delMissingSnap = await req("/api/v1/admin/now/snapshots/9999", "DELETE");
+    expect(delMissingSnap.status).toBe(404);
+    expect(readEpoch()).toBe(3);
+
+    // Deleting existing snapshot bumps epoch -> 4
+    const delSnap = await req(`/api/v1/admin/now/snapshots/${p2Json.snapshots[0]!.id}`, "DELETE");
+    expect(delSnap.status).toBe(200);
+    expect(readEpoch()).toBe(4);
+
+    // Creating uses item bumps epoch -> 5
+    const created = await req("/api/v1/admin/now/uses", "POST", {
+      category: "hardware",
+      name: "HHKB",
+    });
+    expect(created.status).toBe(201);
+    const itemId = ((await created.json()) as { item: { id: number } }).item.id;
+    expect(readEpoch()).toBe(5);
+
+    // No-op PUT /uses/:id does not bump epoch
+    const noOpUpdate = await req(`/api/v1/admin/now/uses/${itemId}`, "PUT", { name: "HHKB" });
+    expect(noOpUpdate.status).toBe(200);
+    expect(readEpoch()).toBe(5);
+
+    // Changed PUT /uses/:id bumps epoch -> 6
+    const realUpdate = await req(`/api/v1/admin/now/uses/${itemId}`, "PUT", {
+      subtitle: "Hybrid Type-S",
+    });
+    expect(realUpdate.status).toBe(200);
+    expect(readEpoch()).toBe(6);
+
+    // Missing DELETE /uses/:id returns 404 and does not bump epoch
+    const delMissingUse = await req("/api/v1/admin/now/uses/9999", "DELETE");
+    expect(delMissingUse.status).toBe(404);
+    expect(readEpoch()).toBe(6);
+
+    // Existing DELETE /uses/:id bumps epoch -> 7
+    const delUse = await req(`/api/v1/admin/now/uses/${itemId}`, "DELETE");
+    expect(delUse.status).toBe(200);
+    expect(readEpoch()).toBe(7);
+
+    raw.close();
+  });
+
+  test("admin mutations return 503 with X-Rin-Degraded on D1 read-only or quota errors", async () => {
+    const raw = new Database(":memory:");
+    const baseDb = wrapSqliteD1(raw);
+    await ensureNowTables(baseDb);
+    const existingItem = await createUsesItem(baseDb, { category: "hardware", name: "Item" });
+    await updateNowProfile(baseDb, { statusText: "One" });
+    await updateNowProfile(baseDb, { statusText: "Two" });
+    const [snap] = await listNowSnapshots(baseDb);
+
+    // Wrap write operations to fail with a nested err.cause quota error
+    const readOnlyDb = wrapSqliteD1(raw, { rejectDdlAndPragma: true });
+    const causeWrappedReadOnlyDb = {
+      ...readOnlyDb,
+      prepare: (sql: string) => {
+        const stmt = readOnlyDb.prepare(sql);
+        const isWrite = /^\s*(CREATE|ALTER|DROP|PRAGMA|INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql);
+        if (!isWrite) return stmt;
+        const fail = async () => {
+          throw new Error("query failed", {
+            cause: new Error("D1_ERROR: daily row write limit exceeded"),
+          });
+        };
+        const wrapped = {
+          bind: () => wrapped,
+          first: fail,
+          all: fail,
+          run: fail,
+        };
+        return wrapped as unknown as RinD1PreparedStatement;
+      },
+      batch: async () => {
+        throw new Error("batch failed", {
+          cause: new Error("attempt to write a readonly database"),
+        });
+      },
+    } as unknown as RinD1Database;
+
+    const { Router } = await import("@openrin/contracts/router");
+    const adminApp = createNowAdminRoutes(() => causeWrappedReadOnlyDb);
+    const router = new Router();
+    router.use("*", async (c, next) => {
+      c.set("user" as never, { id: 1, role: "admin", permissions: ["site:manage"] } as never);
+      await next();
+    });
+    router.route("/api/v1/admin/now", adminApp as never);
+
+    const cases = [
+      new Request("https://site.example/api/v1/admin/now/profile", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ statusText: "Blocked" }),
+      }),
+      new Request(`https://site.example/api/v1/admin/now/snapshots/${snap!.id}`, {
+        method: "DELETE",
+      }),
+      new Request("https://site.example/api/v1/admin/now/uses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ category: "hardware", name: "Blocked" }),
+      }),
+      new Request(`https://site.example/api/v1/admin/now/uses/${existingItem.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: "Blocked" }),
+      }),
+      new Request(`https://site.example/api/v1/admin/now/uses/${existingItem.id}`, {
+        method: "DELETE",
+      }),
+    ];
+
+    for (const req of cases) {
+      const res = await router.fetch(req);
+      expect(res.status).toBe(503);
+      expect(res.headers.get("X-Rin-Degraded")).toBe("d1-write-quota");
+      expect(res.headers.get("X-Rin-Skip-D1-Bookmark")).toBe("1");
+      const json = (await res.json()) as { error: { code: string; messageKey: string } };
+      expect(json.error.code).toBe("SERVICE_UNAVAILABLE");
+      expect(json.error.messageKey).toBe("now.d1WriteQuota");
+    }
+
+    // bumpNowCacheEpoch must rethrow D1 quota errors (never swallow them)
+    await expect(bumpNowCacheEpoch(causeWrappedReadOnlyDb)).rejects.toThrow("query failed");
+    raw.close();
   });
 });

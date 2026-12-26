@@ -1,8 +1,10 @@
 import type { RinD1Database } from "@openrin/contracts";
-import { Router } from "@openrin/contracts/router";
+import { Router, type RouterContext } from "@openrin/contracts/router";
+import { translateServerError } from "@openrin/i18n/errors";
 import type { ServerEnv } from "@openrin/server";
 import { requirePermission } from "@openrin/server/auth";
-import { AppError, validateJson } from "@openrin/server/errors";
+import { skipD1Bookmark } from "@openrin/server/cache-scope";
+import { AppError, resolveRequestLocaleFromContext, validateJson } from "@openrin/server/errors";
 import { registerNowServerErrors } from "../i18n/errors.ts";
 import {
   ADMIN_PAGE_SIZE,
@@ -17,7 +19,12 @@ import {
   UpdateUsesItemSchema,
 } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
-import { ensureNowTables, withNowSchema } from "../migrations.ts";
+import {
+  bumpNowCacheEpoch,
+  ensureNowTables,
+  isD1ReadOnlyOrQuotaError,
+  readWithNowSchemaFallback,
+} from "../migrations.ts";
 import {
   createUsesItem,
   deleteNowSnapshot,
@@ -26,8 +33,25 @@ import {
   listNowSnapshots,
   listUsesItems,
   updateNowProfile,
-  updateUsesItem,
+  updateUsesItemWithChange,
 } from "./repository.ts";
+
+function respondIfD1WriteQuotaError(c: RouterContext<ServerEnv>, err: unknown): Response {
+  if (!isD1ReadOnlyOrQuotaError(err)) throw err;
+  skipD1Bookmark(c);
+  c.header("X-Rin-Degraded", "d1-write-quota");
+  const locale = resolveRequestLocaleFromContext(c as never);
+  return c.json(
+    {
+      error: {
+        code: "SERVICE_UNAVAILABLE",
+        message: translateServerError(locale, "now.d1WriteQuota"),
+        messageKey: "now.d1WriteQuota",
+      },
+    },
+    503,
+  );
+}
 
 function parsePositiveId(raw: string | undefined): number {
   const num = Number(raw);
@@ -79,15 +103,21 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
 
   app.get("/profile", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    const [profile, snapshots] = await withNowSchema(db, () =>
-      Promise.all([getNowProfile(db), listNowSnapshots(db, MAX_NOW_SNAPSHOTS)]),
+    const payload = await readWithNowSchemaFallback(
+      async () => {
+        const [profile, snapshots] = await Promise.all([
+          getNowProfile(db),
+          listNowSnapshots(db, MAX_NOW_SNAPSHOTS),
+        ]);
+        return { profile, snapshots };
+      },
+      () => ({ profile: null, snapshots: [] }),
     );
-    return c.json({ profile, snapshots });
+    return c.json(payload);
   });
 
   app.put("/profile", validateJson(UpdateNowProfileSchema, "now.invalidPayload"), async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const input = c.req.valid<UpdateNowProfileInput>("json");
     const patch: Parameters<typeof updateNowProfile>[1] = {};
     if (input.emoji !== undefined) patch.emoji = input.emoji;
@@ -96,63 +126,84 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (input.noteMarkdown !== undefined) patch.noteMarkdown = input.noteMarkdown;
     if (input.sections !== undefined) patch.sections = input.sections;
     if (input.images !== undefined) patch.images = normalizeImageUrls(input.images);
-    const result = await updateNowProfile(db, patch);
-    const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
-    return c.json({
-      profile: result.profile,
-      archivedSnapshot: result.archivedSnapshot,
-      snapshots,
-    });
+    try {
+      await ensureNowTables(db);
+      const result = await updateNowProfile(db, patch);
+      if (result.changed) {
+        await bumpNowCacheEpoch(db);
+      }
+      const snapshots = await listNowSnapshots(db, MAX_NOW_SNAPSHOTS);
+      return c.json({
+        profile: result.profile,
+        archivedSnapshot: result.archivedSnapshot,
+        snapshots,
+      });
+    } catch (err) {
+      return respondIfD1WriteQuotaError(c, err);
+    }
   });
 
   app.delete("/snapshots/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const id = parsePositiveId(c.req.param("id"));
-    const deleted = await deleteNowSnapshot(db, id);
-    if (!deleted) {
-      throw new AppError("NOT_FOUND", 404, "now.snapshotNotFound");
+    try {
+      await ensureNowTables(db);
+      const deleted = await deleteNowSnapshot(db, id);
+      if (!deleted) {
+        throw new AppError("NOT_FOUND", 404, "now.snapshotNotFound");
+      }
+      await bumpNowCacheEpoch(db);
+      return c.json({ ok: true });
+    } catch (err) {
+      return respondIfD1WriteQuotaError(c, err);
     }
-    return c.json({ ok: true });
   });
 
   app.get("/uses", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    const page = Number(c.req.query("page") ?? "1") || 1;
-    const pageSize = Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
+    const rawPage = Number(c.req.query("page") ?? "1") || 1;
+    const rawPageSize =
+      Number(c.req.query("pageSize") ?? String(ADMIN_PAGE_SIZE)) || ADMIN_PAGE_SIZE;
+    const page = Math.max(1, Math.floor(rawPage));
+    const pageSize = Math.min(100, Math.max(1, Math.floor(rawPageSize)));
     const rawCat = c.req.query("category") ?? "";
     const category = rawCat && isUsesCategory(rawCat) ? rawCat : "";
     const query = c.req.query("q") ?? "";
-    const result = await withNowSchema(db, () =>
-      listUsesItems(db, { page, pageSize, category, query }),
+    const result = await readWithNowSchemaFallback(
+      () => listUsesItems(db, { page, pageSize, category, query }),
+      () => ({ items: [], total: 0, page, pageSize }),
     );
     return c.json(result);
   });
 
   app.post("/uses", validateJson(CreateUsesItemSchema, "now.invalidPayload"), async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const input = c.req.valid<CreateUsesItemInput>("json");
     const url = normalizeOptionalUrl(input.url);
     const imageUrl = normalizeOptionalImageUrl(input.imageUrl);
-    const created = await createUsesItem(db, {
-      category: input.category,
-      name: input.name,
-      subtitle: input.subtitle,
-      url,
-      imageUrl,
-      tags: input.tags,
-      sortOrder: input.sortOrder,
-    });
-    return c.json({ item: created }, 201);
+    try {
+      await ensureNowTables(db);
+      const created = await createUsesItem(db, {
+        category: input.category,
+        name: input.name,
+        subtitle: input.subtitle,
+        url,
+        imageUrl,
+        tags: input.tags,
+        sortOrder: input.sortOrder,
+      });
+      await bumpNowCacheEpoch(db);
+      return c.json({ item: created }, 201);
+    } catch (err) {
+      return respondIfD1WriteQuotaError(c, err);
+    }
   });
 
   app.put("/uses/:id", validateJson(UpdateUsesItemSchema, "now.invalidPayload"), async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const id = parsePositiveId(c.req.param("id"));
     const input = c.req.valid<UpdateUsesItemInput>("json");
-    const patch: Parameters<typeof updateUsesItem>[2] = {};
+    const patch: Parameters<typeof updateUsesItemWithChange>[2] = {};
     if (input.category !== undefined) patch.category = input.category;
     if (input.name !== undefined) patch.name = input.name;
     if (input.subtitle !== undefined) patch.subtitle = input.subtitle;
@@ -161,22 +212,35 @@ export function createNowAdminRoutes(getDb: () => RinD1Database) {
     if (input.tags !== undefined) patch.tags = input.tags;
     if (input.sortOrder !== undefined) patch.sortOrder = input.sortOrder;
 
-    const updated = await updateUsesItem(db, id, patch);
-    if (!updated) {
-      throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
+    try {
+      await ensureNowTables(db);
+      const result = await updateUsesItemWithChange(db, id, patch);
+      if (!result) {
+        throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
+      }
+      if (result.changed) {
+        await bumpNowCacheEpoch(db);
+      }
+      return c.json({ item: result.item });
+    } catch (err) {
+      return respondIfD1WriteQuotaError(c, err);
     }
-    return c.json({ item: updated });
   });
 
   app.delete("/uses/:id", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    await ensureNowTables(db);
     const id = parsePositiveId(c.req.param("id"));
-    const deleted = await deleteUsesItem(db, id);
-    if (!deleted) {
-      throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
+    try {
+      await ensureNowTables(db);
+      const deleted = await deleteUsesItem(db, id);
+      if (!deleted) {
+        throw new AppError("NOT_FOUND", 404, "now.itemNotFound");
+      }
+      await bumpNowCacheEpoch(db);
+      return c.json({ ok: true });
+    } catch (err) {
+      return respondIfD1WriteQuotaError(c, err);
     }
-    return c.json({ ok: true });
   });
 
   return app;

@@ -145,6 +145,70 @@ export async function createUsesItem(
   return mapUsesRow(row);
 }
 
+export async function updateUsesItemWithChange(
+  db: RinD1Database,
+  id: number,
+  input: {
+    category?: UsesCategory;
+    name?: string;
+    subtitle?: string;
+    url?: string;
+    imageUrl?: string;
+    tags?: string[];
+    sortOrder?: number;
+  },
+  nowIso = new Date().toISOString(),
+): Promise<{ item: UsesItemDTO; changed: boolean } | null> {
+  const existing = await getUsesItemById(db, id);
+  if (!existing) return null;
+
+  const nextCategory = input.category ?? existing.category;
+  const nextName = input.name !== undefined ? input.name.trim() : existing.name;
+  const nextSubtitle = input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle;
+  const nextUrl = input.url !== undefined ? input.url.trim() : existing.url;
+  const nextImageUrl = input.imageUrl !== undefined ? input.imageUrl.trim() : existing.imageUrl;
+  const nextTags =
+    input.tags !== undefined
+      ? input.tags
+          .map((t) => t.trim())
+          .filter(Boolean)
+          .slice(0, MAX_USES_TAGS)
+      : existing.tags;
+  const nextSortOrder =
+    input.sortOrder !== undefined ? Math.trunc(input.sortOrder) : existing.sortOrder;
+
+  const nextTagsJson = JSON.stringify(nextTags);
+  const changed =
+    existing.category !== nextCategory ||
+    existing.name !== nextName ||
+    existing.subtitle !== nextSubtitle ||
+    existing.url !== nextUrl ||
+    existing.imageUrl !== nextImageUrl ||
+    JSON.stringify(existing.tags) !== nextTagsJson ||
+    existing.sortOrder !== nextSortOrder;
+
+  const row = await db
+    .prepare(
+      `UPDATE uses_items
+       SET category = ?, name = ?, subtitle = ?, url = ?, image_url = ?, tags_json = ?, sort_order = ?, updated_at = ?
+       WHERE id = ?
+       RETURNING *`,
+    )
+    .bind(
+      nextCategory,
+      nextName,
+      nextSubtitle,
+      nextUrl,
+      nextImageUrl,
+      nextTagsJson,
+      nextSortOrder,
+      nowIso,
+      id,
+    )
+    .first<UsesRow>();
+  return row ? { item: mapUsesRow(row), changed } : null;
+}
+
 export async function updateUsesItem(
   db: RinD1Database,
   id: number,
@@ -159,37 +223,8 @@ export async function updateUsesItem(
   },
   nowIso = new Date().toISOString(),
 ): Promise<UsesItemDTO | null> {
-  const existing = await getUsesItemById(db, id);
-  if (!existing) return null;
-
-  const tags =
-    input.tags !== undefined
-      ? input.tags
-          .map((t) => t.trim())
-          .filter(Boolean)
-          .slice(0, MAX_USES_TAGS)
-      : existing.tags;
-
-  const row = await db
-    .prepare(
-      `UPDATE uses_items
-       SET category = ?, name = ?, subtitle = ?, url = ?, image_url = ?, tags_json = ?, sort_order = ?, updated_at = ?
-       WHERE id = ?
-       RETURNING *`,
-    )
-    .bind(
-      input.category ?? existing.category,
-      input.name !== undefined ? input.name.trim() : existing.name,
-      input.subtitle !== undefined ? input.subtitle.trim() : existing.subtitle,
-      input.url !== undefined ? input.url.trim() : existing.url,
-      input.imageUrl !== undefined ? input.imageUrl.trim() : existing.imageUrl,
-      JSON.stringify(tags),
-      input.sortOrder !== undefined ? Math.trunc(input.sortOrder) : existing.sortOrder,
-      nowIso,
-      id,
-    )
-    .first<UsesRow>();
-  return row ? mapUsesRow(row) : null;
+  const result = await updateUsesItemWithChange(db, id, input, nowIso);
+  return result ? result.item : null;
 }
 
 export async function deleteUsesItem(db: RinD1Database, id: number): Promise<boolean> {

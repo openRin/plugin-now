@@ -12,4 +12,5 @@ export {
   listAllUsesItems,
   listUsesItems,
   updateUsesItem,
+  updateUsesItemWithChange,
 } from "./repository-uses.ts";

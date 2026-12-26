@@ -12,7 +12,7 @@ import {
 import { renderSafeNowMarkdown } from "./lib/markdown.ts";
 import { buildNowMirrorPaths, buildUsesMirrorPaths } from "./lib/paths.ts";
 import { NOW_PLUGIN_ID, PUBLIC_SNAPSHOT_LIMIT } from "./lib/types.ts";
-import { withNowSchema } from "./migrations.ts";
+import { readWithNowSchemaFallback } from "./migrations.ts";
 import { getNowProfile, listAllUsesItems, listNowSnapshots } from "./server/repository.ts";
 import { type NowPageData, renderNowContent } from "./ssr/now-view.tsx";
 import { renderUsesContent, type UsesPageData } from "./ssr/uses-view.tsx";
@@ -84,14 +84,21 @@ export const nowSsrPlugin = defineSsrPlugin({
       mirrorPaths: resolveNowMirrorPaths,
       match: (path) => (path === "/now" || path === "/now/" ? {} : null),
       async load({ db, preloadedSite }) {
-        const [profile, snapshots] = await withNowSchema(db, () =>
-          Promise.all([getNowProfile(db), listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT)]),
+        const data = await readWithNowSchemaFallback<NowPageData>(
+          async () => {
+            const [profile, snapshots] = await Promise.all([
+              getNowProfile(db),
+              listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT),
+            ]);
+            const renderedNoteHtml = profile?.noteMarkdown
+              ? await renderSafeNowMarkdown(profile.noteMarkdown)
+              : "";
+            return { profile, renderedNoteHtml, snapshots };
+          },
+          () => ({ profile: null, renderedNoteHtml: "", snapshots: [] }),
         );
-        const renderedNoteHtml = profile?.noteMarkdown
-          ? await renderSafeNowMarkdown(profile.noteMarkdown)
-          : "";
         return {
-          data: { profile, renderedNoteHtml, snapshots },
+          data,
           site: preloadedSite,
         };
       },
@@ -127,7 +134,10 @@ export const nowSsrPlugin = defineSsrPlugin({
       mirrorPaths: resolveUsesMirrorPaths,
       match: (path) => (path === "/uses" || path === "/uses/" ? {} : null),
       async load({ db, preloadedSite }) {
-        const items = await withNowSchema(db, () => listAllUsesItems(db));
+        const items = await readWithNowSchemaFallback(
+          () => listAllUsesItems(db),
+          () => [],
+        );
         return {
           data: { items },
           site: preloadedSite,
