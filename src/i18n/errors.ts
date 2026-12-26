@@ -8,6 +8,7 @@ const ERRORS_EN = {
   "now.invalidUrl": "URL must be a valid http(s):// address (or a / path for images)",
   "now.itemNotFound": "Item not found",
   "now.snapshotNotFound": "Snapshot not found",
+  "now.d1WriteQuota": "Database is temporarily read-only or write quota exceeded",
 } as const;
 
 export type NowServerErrorKey = keyof typeof ERRORS_EN;
@@ -18,6 +19,7 @@ const ERRORS_ZH_CN = {
   "now.invalidUrl": "地址必须是有效的 http(s):// 链接（图片也支持站内 / 路径）",
   "now.itemNotFound": "未找到该装备条目",
   "now.snapshotNotFound": "未找到该历史快照",
+  "now.d1WriteQuota": "数据库当前为只读或已达到写入配额上限，请稍后再试",
 } as const;
 
 const ERRORS_ZH_TW = {
@@ -26,6 +28,7 @@ const ERRORS_ZH_TW = {
   "now.invalidUrl": "網址必須是有效的 http(s):// 連結（圖片也支援站內 / 路徑）",
   "now.itemNotFound": "找不到該裝備條目",
   "now.snapshotNotFound": "找不到該歷史快照",
+  "now.d1WriteQuota": "資料庫目前為唯讀或已達到寫入配額上限，請稍後再試",
 } as const;
 
 const ERRORS_JA = {
@@ -35,6 +38,7 @@ const ERRORS_JA = {
     "URL は有効な http(s):// アドレス（画像はサイト内の / パス可）である必要があります",
   "now.itemNotFound": "アイテムが見つかりません",
   "now.snapshotNotFound": "スナップショットが見つかりません",
+  "now.d1WriteQuota": "データベースが一時的に読み取り専用か、書き込み上限に達しています",
 } as const;
 
 type _AssertZhCn = AssertExactFlatKeys<typeof ERRORS_EN, typeof ERRORS_ZH_CN>;

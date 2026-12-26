@@ -137,7 +137,7 @@ export async function updateNowProfile(
     images?: string[];
   },
   nowIso = new Date().toISOString(),
-): Promise<{ profile: NowProfileDTO; archivedSnapshot: boolean }> {
+): Promise<{ profile: NowProfileDTO; archivedSnapshot: boolean; changed: boolean }> {
   const existing = await getNowProfile(db);
   const next: Omit<NowProfileDTO, "updatedAt"> = {
     emoji: patch.emoji !== undefined ? patch.emoji.trim() : (existing?.emoji ?? ""),
@@ -170,7 +170,7 @@ export async function updateNowProfile(
   const nextImagesJson = JSON.stringify(next.images);
   const existingImagesJson = existing ? JSON.stringify(existing.images) : "[]";
 
-  const changed =
+  const fieldsChanged =
     existing !== null &&
     (existing.emoji !== next.emoji ||
       existing.statusText !== next.statusText ||
@@ -179,7 +179,8 @@ export async function updateNowProfile(
       existingSectionsJson !== nextSectionsJson ||
       existingImagesJson !== nextImagesJson);
 
-  const shouldArchive = existing !== null && changed && hasNowProfileContent(existing);
+  const changed = existing === null ? hasNowProfileContent(next) : fieldsChanged;
+  const shouldArchive = existing !== null && fieldsChanged && hasNowProfileContent(existing);
 
   const stmts = [];
   if (shouldArchive) {
@@ -245,6 +246,7 @@ export async function updateNowProfile(
   return {
     profile: { ...next, updatedAt: nowIso },
     archivedSnapshot: shouldArchive,
+    changed,
   };
 }
 

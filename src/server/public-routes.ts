@@ -8,7 +8,7 @@ import {
   PUBLIC_SNAPSHOT_LIMIT,
   PUBLIC_USES_PAGE_SIZE,
 } from "../lib/types.ts";
-import { withNowSchema } from "../migrations.ts";
+import { readWithNowSchemaFallback } from "../migrations.ts";
 import { getNowProfile, listNowSnapshots, listUsesItems } from "./repository.ts";
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -22,14 +22,21 @@ export function createNowPublicRoutes(getDb: () => RinD1Database) {
 
   app.get("/", async (c) => {
     const db = c.get("rawDb") ?? getDb();
-    const [profile, snapshots] = await withNowSchema(db, () =>
-      Promise.all([getNowProfile(db), listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT)]),
+    const payload = await readWithNowSchemaFallback(
+      async () => {
+        const [profile, snapshots] = await Promise.all([
+          getNowProfile(db),
+          listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT),
+        ]);
+        const renderedNoteHtml = profile?.noteMarkdown
+          ? await renderSafeNowMarkdown(profile.noteMarkdown)
+          : "";
+        return { profile, renderedNoteHtml, snapshots };
+      },
+      () => ({ profile: null, renderedNoteHtml: "", snapshots: [] }),
     );
-    const renderedNoteHtml = profile?.noteMarkdown
-      ? await renderSafeNowMarkdown(profile.noteMarkdown)
-      : "";
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
-    return c.json({ profile, renderedNoteHtml, snapshots });
+    return c.json(payload);
   });
 
   app.get("/uses", async (c) => {
@@ -39,7 +46,10 @@ export function createNowPublicRoutes(getDb: () => RinD1Database) {
     const pageSize = Math.min(MAX_PUBLIC_USES_PAGE_SIZE, requestedSize);
     const rawCat = c.req.query("category") ?? "";
     const category = rawCat && isUsesCategory(rawCat) ? rawCat : "";
-    const result = await withNowSchema(db, () => listUsesItems(db, { page, pageSize, category }));
+    const result = await readWithNowSchemaFallback(
+      () => listUsesItems(db, { page, pageSize, category }),
+      () => ({ items: [], total: 0, page, pageSize }),
+    );
     c.header("Cache-Control", "public, max-age=60, s-maxage=120");
     return c.json(result);
   });
