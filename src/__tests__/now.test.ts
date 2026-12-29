@@ -4,6 +4,7 @@ import type { RinD1Database, RinD1PreparedStatement } from "@openrin/contracts";
 import { renderNode } from "@openrin/jsx";
 import type { SsrPageDefinition } from "@openrin/plugin-kernel/ssr";
 import manifest from "../../rin.plugin.json" with { type: "json" };
+import { getNowNavLabel, getNowPublicCopy, getUsesPublicCopy } from "../i18n/public.ts";
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { MAX_NOW_SNAPSHOTS, NOW_CACHE_SCOPE, NOW_PLUGIN_ID } from "../lib/types.ts";
 import { sanitizeHttpUrl, sanitizeImageUrl } from "../lib/url-guard.ts";
@@ -1059,7 +1060,7 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(isD1ReadOnlyOrQuotaError(cyclicA)).toBe(false);
   });
 
-  test("cold read-only D1 without schema returns empty DTOs with 0 DDL/PRAGMA on GET and SSR paths", async () => {
+  test("cold read-only D1 without schema returns empty DTOs with 0 DDL/PRAGMA on GET, SSR, and MCP paths", async () => {
     const raw = new Database(":memory:");
     const ddlOrPragmaSqls: string[] = [];
     const coldEmptyReadOnlyDb = wrapSqliteD1(raw, {
@@ -1144,11 +1145,56 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     );
     expect(usesLoaded?.data).toEqual({ items: [] });
 
+    // MCP read-only tools must also return empty DTOs without DDL/PRAGMA
+    const mcpCtx = {
+      origin: "https://site.example",
+      headers: new Headers(),
+      user: null,
+      authMode: null,
+      sessionId: null,
+      db: coldEmptyReadOnlyDb as never,
+      rawDb: coldEmptyReadOnlyDb as never,
+      internalFetch: async () => new Response(),
+    };
+    const getNowTool = NOW_MCP_TOOLS.find((t) => t.name === "get_now_page")!;
+    const mcpNowRes = await getNowTool.execute({}, mcpCtx as never);
+    expect(mcpNowRes.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+
+    const listUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "list_uses_items")!;
+    const mcpUsesRes = await listUsesTool.execute({ page: 2, pageSize: 10 }, mcpCtx as never);
+    expect(mcpUsesRes.data).toEqual({ items: [], total: 0, page: 2, pageSize: 10 });
+
     expect(ddlOrPragmaSqls).toEqual([]);
     raw.close();
   });
 
-  test("withNowSchema and MCP read tools auto-initialize missing tables and rethrow non-schema errors", async () => {
+  test("public i18n helpers normalize locale tags including script/region edge cases", () => {
+    expect(getNowPublicCopy("zh-hant").title).toBe("近況");
+    expect(getNowPublicCopy("zh-Hant-TW").title).toBe("近況");
+    expect(getNowPublicCopy("zh-tw").title).toBe("近況");
+    expect(getNowPublicCopy("zh-hk").title).toBe("近況");
+    expect(getNowPublicCopy("zh-hans").title).toBe("近况");
+    expect(getNowPublicCopy("zh-Hans-CN").title).toBe("近况");
+    expect(getNowPublicCopy("zh-cn").title).toBe("近况");
+    expect(getNowPublicCopy("ja-JP").subtitle).toBe("今、取り組んでいること");
+    expect(getNowPublicCopy("ja").subtitle).toBe("今、取り組んでいること");
+    expect(getNowPublicCopy("en-US").title).toBe("Now");
+    expect(getNowPublicCopy("  EN  ").title).toBe("Now");
+    expect(getNowPublicCopy("fr").title).toBe("近况");
+
+    expect(getUsesPublicCopy("zh-hant").catHardware).toBe("硬體設備");
+    expect(getUsesPublicCopy("zh-hans").catHardware).toBe("硬件设备");
+    expect(getUsesPublicCopy("ja-JP").catHardware).toBe("ハードウェア");
+    expect(getUsesPublicCopy("en-US").catHardware).toBe("Hardware");
+    expect(getUsesPublicCopy("de").catHardware).toBe("硬件设备");
+
+    expect(getNowNavLabel("zh-hant", "uses")).toBe("裝備");
+    expect(getNowNavLabel("zh-hans", "uses")).toBe("装备");
+    expect(getNowNavLabel("ja-JP", "now")).toBe("Now");
+    expect(getNowNavLabel("en-GB", "uses")).toBe("Uses");
+  });
+
+  test("withNowSchema auto-initializes missing tables while read paths and MCP tools rethrow non-schema errors", async () => {
     // Non-schema errors are rethrown without running DDL
     const nonSchemaDb = createSqliteD1();
     const observedSqls: string[] = [];
@@ -1194,26 +1240,30 @@ describe("SSR /now & /uses, public routes, MCP, and plugin contract", () => {
     expect(capturedErr).toBeInstanceOf(Error);
     expect((capturedErr as Error).message).toContain("network timeout");
 
-    // MCP read tools auto-initialize missing tables via withNowSchema
+    // MCP read tools rethrow non-schema errors without falling back
     {
-      const { db, raw } = createSqliteD1();
-      const mcpCtx = {
+      const mcpErrCtx = {
         origin: "https://site.example",
         headers: new Headers(),
         user: null,
         authMode: null,
         sessionId: null,
-        db: db as never,
-        rawDb: db as never,
+        db: failingReadDb as never,
+        rawDb: failingReadDb as never,
         internalFetch: async () => new Response(),
       };
       const getNowTool = NOW_MCP_TOOLS.find((t) => t.name === "get_now_page")!;
-      const nowRes = await getNowTool.execute({}, mcpCtx as never);
-      expect(nowRes.data).toEqual({ profile: null, renderedNoteHtml: "", snapshots: [] });
+      await expect(getNowTool.execute({}, mcpErrCtx as never)).rejects.toThrow("network timeout");
 
       const listUsesTool = NOW_MCP_TOOLS.find((t) => t.name === "list_uses_items")!;
-      const usesRes = await listUsesTool.execute({}, mcpCtx as never);
-      expect((usesRes.data as { total: number }).total).toBe(0);
+      await expect(listUsesTool.execute({}, mcpErrCtx as never)).rejects.toThrow("network timeout");
+    }
+
+    // withNowSchema auto-initializes missing tables on demand
+    {
+      const { db, raw } = createSqliteD1();
+      const profile = await withNowSchema(db, () => getNowProfile(db));
+      expect(profile).toBeNull();
       raw.close();
     }
   });

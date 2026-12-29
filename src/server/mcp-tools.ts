@@ -7,7 +7,7 @@ import {
 } from "@openrin/server/mcp-helpers";
 import { renderSafeNowMarkdown } from "../lib/markdown.ts";
 import { isUsesCategory, PUBLIC_SNAPSHOT_LIMIT, USES_CATEGORIES } from "../lib/types.ts";
-import { withNowSchema } from "../migrations.ts";
+import { readWithNowSchemaFallback } from "../migrations.ts";
 import { getNowProfile, listNowSnapshots, listUsesItems } from "./repository.ts";
 
 export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
@@ -23,13 +23,20 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
     async execute(_args, ctx) {
       const db = ctx.rawDb;
       if (db) {
-        const [profile, snapshots] = await withNowSchema(db, () =>
-          Promise.all([getNowProfile(db), listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT)]),
+        const result = await readWithNowSchemaFallback(
+          async () => {
+            const [profile, snapshots] = await Promise.all([
+              getNowProfile(db),
+              listNowSnapshots(db, PUBLIC_SNAPSHOT_LIMIT),
+            ]);
+            const renderedNoteHtml = profile?.noteMarkdown
+              ? await renderSafeNowMarkdown(profile.noteMarkdown)
+              : "";
+            return { profile, renderedNoteHtml, snapshots };
+          },
+          () => ({ profile: null, renderedNoteHtml: "", snapshots: [] }),
         );
-        const renderedNoteHtml = profile?.noteMarkdown
-          ? await renderSafeNowMarkdown(profile.noteMarkdown)
-          : "";
-        return { data: { profile, renderedNoteHtml, snapshots } };
+        return { data: result };
       }
       const res = await ctx.internalFetch(new Request(`${ctx.origin}/api/v1/now`));
       const data = await res.json();
@@ -107,8 +114,9 @@ export const NOW_MCP_TOOLS: readonly McpToolDefinition[] = [
 
       const db = ctx.rawDb;
       if (db) {
-        const result = await withNowSchema(db, () =>
-          listUsesItems(db, { page, pageSize, category }),
+        const result = await readWithNowSchemaFallback(
+          () => listUsesItems(db, { page, pageSize, category }),
+          () => ({ items: [], total: 0, page, pageSize }),
         );
         return { data: result };
       }

@@ -121,6 +121,7 @@ const updatedLabel = computed(() => {
               v-model="sec.itemsText"
               :rows="3"
               :placeholder="t('nowPlugin.sectionItemsPlaceholder')"
+              :aria-label="t('nowPlugin.sectionItemsLabel')"
             />
           </div>
         </div>
